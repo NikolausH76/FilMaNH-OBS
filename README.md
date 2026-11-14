@@ -1,110 +1,206 @@
-# FilMaNH for OBS Studio
+<h1 align="center">FilMaNH für OBS Studio</h1>
 
-*Deutsch: [README.de.md](README.de.md)*
+<p align="center">
+  <b>Deine Bambu-Lab-Drucker live im Stream</b><br>
+  Druckerstatus, mitwachsendes 3D-Modell, Laufband, Einblendungen, YouTube-Chat im eigenen Design –<br>
+  und ein Stream, der mit dem Druck von selbst startet und danach wieder endet.
+</p>
 
-A native OBS Studio plugin for macOS that brings live data from [FilMaNH](https://github.com/NikolausH76/FilMaNH),
-the filament manager for Bambu Lab printers, into your stream: printer status, a growing 3D model of the current
-print, a ticker, event pop-ups, your YouTube chat in your own design – and a stream that starts by itself when a
-print begins and ends when it is done.
+<p align="center">
+  <a href="https://github.com/NikolausH76/FilMaNH-OBS/releases/latest"><img src="https://img.shields.io/github/v/release/NikolausH76/FilMaNH-OBS?label=Version&color=2A59D6" alt="Neueste Version"></a>
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-555" alt="macOS, Apple Silicon">
+  <img src="https://img.shields.io/badge/OBS%20Studio-31%2B-555" alt="OBS Studio 31 oder neuer">
+  <img src="https://img.shields.io/badge/Lizenz-GPL--2.0-555" alt="Lizenz GPL-2.0">
+</p>
 
-![Printer status](docs/overlay-beispiel.png)
+<p align="center">
+  <img src="docs/bilder/szene.jpg" width="900" alt="Eine Szene mit allen Quellen: Ereignis, Druckerstatus, 3D-Modell, Chat und Laufband">
+</p>
 
-The plugin pairs with FilMaNH like a phone does (FilMaNH › Settings › Phone) and only reads from it. FilMaNH itself is
-not changed.
+<p align="center">
+  <a href="https://github.com/NikolausH76/FilMaNH-OBS/releases/latest"><img src="https://img.shields.io/badge/macOS-Download-2A59D6?style=for-the-badge" alt="Download für macOS"></a>
+</p>
 
-## Sources
+## Worum es geht
 
-| Source | What it shows |
-|---|---|
-| **FilMaNH Printer Status** | State, job, progress, time left and finish time, layer, AMS colors, the active spool, temperatures. Also the automation: stop the stream after the print, switch scenes. |
-| **FilMaNH 3D Model** | The toolpaths of the running print as a rotating 3D model that grows layer by layer in the filament colors. |
-| **FilMaNH Ticker** | A line running along the bottom: progress, temperatures, layers and grams per color, next color change, costs, AMS humidity, warnings. |
-| **FilMaNH Events** | Short pop-ups: print started, 25/50/75 %, last layer, color change, spool almost empty, paused, failed, finished – and Super Chats or new members from YouTube. |
-| **FilMaNH Promotion** | Animated spots for FilMaNH (brand, features, QR code card, live print, closing card). |
-| **FilMaNH Chat** | The YouTube live chat in your own design, chat commands like `!filament`, `!time`, `!cost`, and the automatic start of the stream. |
-| **FilMaNH Music** | A background playlist from your own files (MP3, M4A/AAC, WAV, AIFF, FLAC, CAF). No music is included. |
+Wer seine 3D-Drucke streamt, will den Zuschauern zeigen, was gerade passiert: welcher Druck läuft, wie weit er ist,
+wann er fertig wird, welches Filament drin ist. [FilMaNH](https://github.com/NikolausH76/FilMaNH), der
+Filament-Manager für Bambu-Lab-Drucker, weiß das alles schon. Dieses Plugin holt es live in OBS – ohne dass du etwas
+eintippen oder nachpflegen musst.
 
-All texts are available in English and German.
+Das Plugin koppelt sich mit FilMaNH wie die Handy-App und liest nur. Am Drucker und an FilMaNH wird nichts verändert.
+Alle Quellen nutzen dieselbe Kopplung.
 
-## Requirements
+## Was es kann
 
-- Mac with Apple Silicon, macOS 13 or later, OBS Studio 31 or later (tested with 33.0.1)
-- FilMaNH in the same network. With FilMaNH 1.2.7 or later everything works with FilMaNH on any computer (the plugin
-  fetches the 3D data of a print over the paired connection); older versions need FilMaNH on the same Mac for the 3D
-  model and the per-color details.
+### Druckerstatus
 
-## Install
+<img src="docs/bilder/druckerstatus.png" width="520" alt="Druckerstatus-Tafel, dunkel">
 
-Download the DMG from the releases, open it and copy `filmanh-obs.plugin` to
-`~/Library/Application Support/obs-studio/plugins/` (in Finder: *Go › Go to Folder…*). Then restart OBS.
+Die Tafel zeigt Zustand, Auftrag, Fortschritt, Restzeit und Uhrzeit des Endes, die Schicht, die Temperaturen von Düse
+und Bett, die Farben im AMS und die Spule, aus der gerade gedruckt wird – mit Restmenge. Sie wird scharf in jeder
+Größe gezeichnet (50–300 %), dunkel oder hell, mit einstellbarer Deckkraft und Akzentfarbe. Wahlweise ein fester
+Drucker oder automatisch der, der gerade druckt.
 
-To remove it: click **Unpair** in the Printer Status source, then delete the plugin folder.
+<img src="docs/bilder/druckerstatus-hell.png" width="520" alt="Druckerstatus-Tafel, hell">
 
-## Getting started
+### 3D-Modell
 
-1. Add a **FilMaNH Printer Status** source.
-2. In FilMaNH open *Settings › Phone › Show QR code*, then click **Pair** in the source's properties. The plugin reads
-   the QR code from the FilMaNH window (OBS needs the *Screen & System Audio Recording* permission). If FilMaNH runs on
-   another computer, copy an image of the QR code to the clipboard and click **Pair**; only home network addresses
-   are accepted.
-3. Add the other sources as you like. All of them share the one pairing.
+<img src="docs/bilder/3d-modell.jpg" width="520" alt="3D-Modell eines laufenden Drucks">
 
-The pairing key is stored in the macOS keychain ("FilMaNH (OBS-Plugin)").
+Die Werkzeugwege des laufenden Drucks als drehendes 3D-Modell, das Schicht für Schicht mit dem Druck wächst:
+Gedrucktes in den echten Filamentfarben, der Rest blass, darunter die Druckplatte. Drehgeschwindigkeit,
+Blickwinkel, Größe, Spülturm und Kantenglättung sind einstellbar.
 
-## YouTube
+### Laufband
 
-The chat, the chat commands and the automatic broadcast use the YouTube Data API v3 with **your own Google Cloud
-project** (no shared keys):
+<img src="docs/bilder/laufband.png" alt="Laufband am unteren Bildrand">
 
-1. At <https://console.cloud.google.com> create a project and enable the **YouTube Data API v3**.
-2. In *Google Auth Platform*: app name, support e-mail, audience **External**, add your Google account as a test user.
-3. Create an OAuth client of type **Desktop app**.
-4. In the **FilMaNH Chat** source enter client ID and secret, tick *Allow writing answers to the chat* (needed for
-   replies and for creating broadcasts), and click **Sign in to YouTube**.
+Eine Zeile, die am unteren Bildrand gleichmäßig durchläuft – nur während eines Drucks:
 
-While the project is in *Testing*, Google expires the sign-in after 7 days; the plugin warns a day before. Client
-secret and sign-in are kept in the keychain, never in the scene collection. Google allows 10,000 quota units per
-day; reading the chat costs 5 per request, and the plugin spreads its budget over the expected stream length.
+- Auftrag, Schicht, Prozent, Restzeit und Uhrzeit des Endes, Druckgeschwindigkeit
+- Temperaturen von Düse, Bett und Kammer
+- je Farbe: wie viele Schichten noch, wie viel Gramm schon gedruckt
+- der nächste Farbwechsel mit Schicht und Zeit
+- Kosten bisher und erwartet – Filament, Strom und Maschinenzeit
+- Feuchte und Temperatur im AMS
+- Warnungen als farbige Kapsel: „reicht voraussichtlich nicht“, Meldungen des Druckers, Pause
 
-### Start the stream automatically
+Neue Werte erscheinen, wenn ein Eintrag das nächste Mal an der Reihe ist – was gerade läuft, springt nicht.
 
-In **FilMaNH Chat › Start the stream automatically (YouTube)**: when a print starts on the chosen printer (or is
-already running when OBS starts) and at least the set time is left, the plugin
+### Ereignisse
 
-1. creates a broadcast on YouTube (title and description from templates, visibility, starts and ends with the
-   stream), bound to its own reusable stream key "FilMaNH",
-2. enters that key in OBS and starts streaming,
-3. uploads a 1280 × 720 thumbnail of the print's 3D model.
+<img src="docs/bilder/ereignisse.png" width="520" alt="Einblendungen bei Ereignissen">
 
-Stop it with *Stop the stream automatically after the print* in the Printer Status source. Each print starts the
-stream once: if you stop it by hand, it stays off for that print. Placeholders: `{model}`, `{printer}`, `{job}`,
-`{material}`, `{time}`; an empty field means the default text.
+Kurze Einblendungen, wenn beim Druck etwas passiert: Druckstart, 25, 50 und 75 %, letzte Schicht, Farbwechsel, Spule
+fast leer, Pause und weiter, Abbruch, fertig. Dazu von YouTube: Super Chats und Super Sticker, neue Mitglieder,
+Mitglieds-Jubiläen und verschenkte Mitgliedschaften. Jedes Ereignis ist einzeln abschaltbar, Titel und Text sind frei
+einstellbar (mit Platzhaltern wie `{auftrag}`, `{prozent}`, `{restzeit}`, `{name}`, `{betrag}`). Was gleichzeitig
+passiert, kommt nacheinander.
 
-Requirement: no account may be connected in OBS under *Settings › Stream* (OBS would ask for a manually prepared
-broadcast). After *Disconnect account*, quit and restart OBS once – OBS only stores this when it quits.
+### YouTube-Chat
 
-## Build from source
+<img src="docs/bilder/chat.png" width="360" alt="YouTube-Chat im eigenen Design">
 
-Requirements: Xcode Command Line Tools, CMake, optionally Ninja, OBS in `/Applications/OBS.app` (or set `OBS_APP`).
+Der Live-Chat von YouTube im Stil der übrigen Einblendungen – frei platzier- und skalierbar:
+
+- Super Chats in der Farbe ihrer Stufe, neue Mitglieder hervorgehoben, Kennzeichen für Inhaber, Moderatoren und
+  Mitglieder, Profilbilder
+- Was ein Moderator auf YouTube löscht oder wen er sperrt, verschwindet auch im Stream
+- Filter: Nachrichten mit Links ausblenden, gesperrte Wörter, nur Mitglieder
+- **Befehle**, die das Plugin mit Daten aus FilMaNH beantwortet: `!filament`, `!druck`, `!restzeit`, `!kosten`,
+  `!temp`, `!drucker`, `!befehle` – als Karte im Stream, auf Wunsch auch im YouTube-Chat
+
+### Stream automatisch starten und beenden
+
+<img src="docs/bilder/vorschaubild.jpg" width="520" alt="Vorschaubild für YouTube aus dem 3D-Modell">
+
+Beginnt auf dem gewählten Drucker ein Druck, legt das Plugin bei YouTube eine Übertragung an – mit Titel und
+Beschreibung aus Vorlagen (Platzhalter wie `{modell}` und `{auftrag}`, Hashtags), Sichtbarkeit nach Wahl und einem
+Vorschaubild aus dem 3D-Modell des Drucks (oben). Dann trägt es den Stream-Schlüssel in OBS ein und startet den
+Stream. Ist der Druck fertig, beendet es den Stream wieder; YouTube schließt die Übertragung von selbst.
+
+- Nur der gewählte Drucker löst aus, und erst ab einer Mindestdauer – kurze Testdrucke starten keinen Stream.
+- Jeder Druck einmal: Wer den Stream von Hand beendet, bekommt ihn für diesen Druck nicht zurück.
+- Stürzt OBS mitten im Druck ab, geht es nach dem Neustart in derselben Übertragung weiter.
+- Szenen wechseln von selbst: eine Szene für „Druck läuft“, eine für „Pause oder Abbruch“, eine für „fertig“.
+- Ein Hinweisfenster meldet, wenn etwas nicht klappt – und einen Tag bevor die YouTube-Anmeldung abläuft.
+
+### Werbung für FilMaNH
+
+<img src="docs/bilder/werbung.png" width="720" alt="Bauchbinden: Marke, Funktion, Live-Druck">
+
+<img src="docs/bilder/werbung-karten.png" width="560" alt="Karte mit QR-Code und Abschlusskarte">
+
+Animierte Spots im Takt: die Marke, sechs Funktionen von FilMaNH, eine Karte mit QR-Code, der laufende Druck mit
+Verbrauch und Materialkosten – und am Ende eine Abschlusskarte. Takt, Sichtdauer, Positionen, Texte und Farbe sind
+einstellbar; während des Countdowns zum Stream-Ende setzt die Werbung aus.
+
+### Musik
+
+Eine Playlist im Hintergrund aus deinen eigenen Dateien (MP3, M4A/AAC, WAV, AIFF, FLAC, CAF), mit Dauerschleife,
+Zufall und der Mediensteuerung von OBS. Musik ist nicht dabei – du wählst sie selbst.
+
+## Voraussetzungen
+
+- Mac mit Apple Silicon, macOS 13 oder neuer
+- OBS Studio 31 oder neuer (getestet mit 33.0.1)
+- [FilMaNH](https://github.com/NikolausH76/FilMaNH) im selben Netz. Ab FilMaNH 1.2.7 geht alles auch, wenn FilMaNH auf
+  einem anderen Rechner läuft; ältere Versionen brauchen FilMaNH auf demselben Mac für das 3D-Modell und die Angaben je
+  Farbe.
+- Für Chat und automatischen Stream: ein YouTube-Kanal mit Live-Streaming und ein eigenes Google-Cloud-Projekt (siehe
+  unten)
+
+## Installieren
+
+1. OBS beenden.
+2. Die DMG aus den [Releases](https://github.com/NikolausH76/FilMaNH-OBS/releases/latest) laden und öffnen.
+3. `filmanh-obs.plugin` nach `~/Library/Application Support/obs-studio/plugins/` kopieren (im Finder: *Gehe zu ›
+   Gehe zum Ordner …*, den Ordner `plugins` gegebenenfalls anlegen).
+4. OBS starten.
+
+Die DMG ist signiert und von Apple notarisiert. Entfernen: in der Druckerstatus-Quelle **Trennen**, dann den
+Plugin-Ordner löschen.
+
+## Erste Schritte
+
+1. In OBS eine Quelle **FilMaNH Druckerstatus** hinzufügen.
+2. In FilMaNH *Einstellungen › Handy › QR-Code zeigen* öffnen und in den Eigenschaften der Quelle auf **Koppeln**
+   klicken. Das Plugin liest den QR-Code selbst aus dem Fenster von FilMaNH (OBS braucht dafür die Berechtigung
+   *Bildschirm- & Systemaudioaufnahme*). Läuft FilMaNH auf einem anderen Rechner: ein Bild des QR-Codes in die
+   Zwischenablage legen und **Koppeln** klicken.
+3. Die übrigen Quellen hinzufügen: **FilMaNH 3D-Modell**, **FilMaNH Laufband**, **FilMaNH Ereignisse**,
+   **FilMaNH Chat**, **FilMaNH Werbung**, **FilMaNH Musik**. Alles weitere stellst du in den Eigenschaften der Quellen
+   ein.
+
+## YouTube einrichten
+
+Chat, Befehle und der automatische Stream nutzen die YouTube Data API v3 mit **deinem eigenen Google-Cloud-Projekt** –
+es gibt keine gemeinsamen Schlüssel:
+
+1. Auf <https://console.cloud.google.com> ein Projekt anlegen und die **YouTube Data API v3** aktivieren.
+2. Unter *Google Auth Platform*: App-Name und Support-E-Mail eintragen, Zielgruppe **Extern**, das Google-Konto des
+   Kanals als Testnutzer hinzufügen.
+3. Einen OAuth-Client vom Typ **Desktop-App** anlegen.
+4. In der Quelle **FilMaNH Chat** Client-ID und Secret eintragen, *Antworten in den Chat schreiben erlauben* anhaken
+   (nötig für Antworten und das Anlegen von Übertragungen) und **Bei YouTube anmelden** klicken.
+
+Gut zu wissen:
+
+- Solange das Google-Projekt im Status *Testen* ist, läuft die Anmeldung nach 7 Tagen ab. Das Plugin warnt einen Tag
+  vorher; dann einfach neu anmelden.
+- Google erlaubt 10 000 Einheiten am Tag. Eine Abfrage des Chats kostet 5, eine Übertragung anlegen etwa 5, das
+  Vorschaubild 50. Das Plugin verteilt das Kontingent auf die erwartete Stream-Dauer.
+- Für den automatischen Start darf in OBS unter *Einstellungen › Stream* kein Konto verbunden sein – sonst verlangt OBS
+  eine von Hand eingerichtete Übertragung. Nach *Konto trennen* OBS einmal beenden und neu starten. Den
+  Stream-Schlüssel trägt das Plugin selbst ein (Knopf *Stream-Schlüssel jetzt einrichten*).
+
+## Datenschutz
+
+- Kopplung, YouTube-Secret und Anmeldung liegen nur im Schlüsselbund von macOS – nie in der Szenensammlung.
+- Das Plugin spricht mit FilMaNH in deinem Heimnetz (mit gepinntem Zertifikat) und mit der YouTube-API von Google,
+  sonst mit niemandem.
+- Der Rechnername aus FilMaNH erscheint nie im Bild.
+
+## Selbst bauen
+
+Voraussetzungen: Xcode Command Line Tools, CMake, optional Ninja, OBS in `/Applications/OBS.app` (sonst `OBS_APP`
+setzen).
 
 ```sh
 scripts/install.sh
 ```
 
-The script fetches the libobs headers matching the installed OBS, builds the plugin and installs it into the OBS
-plugin folder.
+Das Skript holt die zur installierten OBS-Version passenden Header, baut das Plugin und legt es in den Plugin-Ordner
+von OBS. In `tools/` liegen Werkzeuge zum Entwickeln: Nachbildungen von FilMaNH und YouTube, ein OBS-Testhost ohne
+Oberfläche, der eine Quelle als PNG zeichnet, und ein Generator für Test-Werkzeugwege.
 
-Development tools in `tools/`: mock servers for FilMaNH and YouTube, a headless libobs host that loads the plugin
-and renders a source to PNG, and a generator for test toolpaths. See the headers of those files.
+## Lizenz
 
-## Privacy
+GPL-2.0-or-later, siehe [LICENSE](LICENSE). OBS-Plugins binden libobs ein, das unter GPL-2.0 steht.
+Enthält `qrcode.js` von Kazuhiko Arase (MIT-Lizenz, Hinweis in der Datei).
 
-- Pairing key, YouTube client secret and sign-in are stored in the macOS keychain only.
-- The plugin talks to FilMaNH in your home network (pinned certificate) and to Google's YouTube API, nothing else.
-- The computer name from FilMaNH is never shown in the picture.
+## Fragen und Fehler
 
-## License
-
-GPL-2.0-or-later, see [LICENSE](LICENSE). OBS Studio plugins link against libobs, which is GPL-2.0.
-
-Includes `data/werbung/qrcode.js` by Kazuhiko Arase (MIT license, notice in the file).
+Am besten als [Issue](https://github.com/NikolausH76/FilMaNH-OBS/issues). Meldungen des Plugins stehen im Protokoll
+von OBS (*Hilfe › Protokolldateien*) mit dem Präfix `[filmanh]`.
