@@ -539,6 +539,7 @@ void chat_update(void *data, obs_data_t *s)
 	if (trim(live.description).empty())
 		live.description = T("AutoLive.Default.Description");
 	live.thumbnail = obs_data_get_bool(s, "live_thumbnail");
+	live.logo = trim(obs_data_get_string(s, "live_logo"));
 	live.manual = obs_data_get_bool(s, "live_manual");
 	live.testing_project = obs_data_get_bool(s, "yt_testing");
 	auto_live_configure(c, live);
@@ -577,6 +578,7 @@ void chat_defaults(obs_data_t *s)
 	obs_data_set_default_string(s, "live_title", T("AutoLive.Default.Title"));
 	obs_data_set_default_string(s, "live_description", T("AutoLive.Default.Description"));
 	obs_data_set_default_bool(s, "live_thumbnail", true);
+	obs_data_set_default_string(s, "live_logo", "");
 	obs_data_set_default_bool(s, "live_manual", true);
 }
 
@@ -748,6 +750,8 @@ obs_properties_t *chat_properties(void *data)
 		}
 		obs_properties_add_text(live, "live_description", T("AutoLive.Description"), OBS_TEXT_MULTILINE);
 		obs_properties_add_bool(live, "live_thumbnail", T("AutoLive.Thumbnail"));
+		obs_properties_add_path(live, "live_logo", T("AutoLive.Logo"), OBS_PATH_FILE, T("AutoLive.Logo.Filter"),
+					nullptr);
 		obs_properties_add_bool(live, "live_manual", T("AutoLive.Manual"));
 		obs_properties_add_button2(live, "live_setup_key", T("AutoLive.SetupKey"), setup_key_clicked, c);
 		add_info(live, "live_help", T("AutoLive.Help"));

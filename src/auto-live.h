@@ -13,6 +13,7 @@ struct AutoLiveSettings {
 	std::string privacy = "public";
 	std::string title, description; // templates with {modell}, {drucker}, {auftrag}, {material}, {restzeit}
 	bool thumbnail = true;
+	std::string logo; // image file for the thumbnail, optional
 	bool manual = true;          // also set up a broadcast when the stream is started manually
 	bool testing_project = true; // Google project in testing mode: sign-in expires after 7 days
 };

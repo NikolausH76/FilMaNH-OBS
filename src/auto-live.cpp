@@ -99,6 +99,7 @@ struct Run {
 	std::string serial;
 	int64_t job_id = 0;
 	bool thumbnail = false;
+	std::string logo;
 } run;
 
 LiveThumbnail thumb;
@@ -413,6 +414,7 @@ void request(const AutoLiveSettings &cfg, const filmanh::Snapshot *snap, const f
 		if (const filmanh::PrintInfo *pr = p->current_print())
 			run.job_id = pr->job_id;
 	run.thumbnail = cfg.thumbnail && p && printing;
+	run.logo = cfg.logo;
 	blog(LOG_INFO, "[filmanh] Automatisch live: richte Übertragung ein (%s)%s", req.title.c_str(),
 	     manual ? " – Stream von Hand gestartet" : "");
 	// Retry after an error: keep the error shown (no property refresh every minute)
@@ -425,12 +427,13 @@ void request(const AutoLiveSettings &cfg, const filmanh::Snapshot *snap, const f
 struct ThumbBegin {
 	std::string serial, video_id;
 	int64_t job_id = 0;
+	std::string logo;
 };
 
 void thumb_begin_task(void *param)
 {
 	const std::unique_ptr<ThumbBegin> b(static_cast<ThumbBegin *>(param));
-	thumb.begin(b->serial, b->video_id, b->job_id);
+	thumb.begin(b->serial, b->video_id, b->job_id, b->logo);
 }
 
 void thumb_tick_task(void *param)
@@ -689,7 +692,7 @@ void tick(void *, float seconds)
 			show(Phase::Starting, {}, ls.title);
 		}
 		if (run.thumbnail && ls.created && !run.serial.empty())
-			obs_queue_task(OBS_TASK_GRAPHICS, thumb_begin_task, new ThumbBegin{run.serial, ls.video_id, run.job_id},
+			obs_queue_task(OBS_TASK_GRAPHICS, thumb_begin_task, new ThumbBegin{run.serial, ls.video_id, run.job_id, run.logo},
 				       false);
 		return;
 	}

@@ -93,12 +93,13 @@ Der Live-Chat von YouTube im Stil der übrigen Einblendungen – frei platzier- 
 
 ### Stream automatisch starten und beenden
 
-<img src="docs/bilder/vorschaubild.jpg" width="520" alt="Vorschaubild für YouTube aus dem 3D-Modell">
+<img src="docs/bilder/vorschaubild.jpg" width="520" alt="Vorschaubild für YouTube mit 3D-Modell und Druckangaben">
 
 Beginnt auf dem gewählten Drucker ein Druck, legt das Plugin bei YouTube eine Übertragung an – mit Titel und
 Beschreibung aus Vorlagen (Platzhalter wie `{modell}` und `{auftrag}`, Hashtags), Sichtbarkeit nach Wahl und einem
-Vorschaubild aus dem 3D-Modell des Drucks (oben). Dann trägt es den Stream-Schlüssel in OBS ein und startet den
-Stream. Ist der Druck fertig, beendet es den Stream wieder; YouTube schließt die Übertragung von selbst.
+Vorschaubild (oben): das 3D-Modell des Drucks mit Name, Drucker, Druckzeit, Kosten, Schichten, Filament und Farben –
+auf Wunsch mit deinem eigenen Logo oben links. Dann trägt es den Stream-Schlüssel in OBS ein und startet den Stream.
+Ist der Druck fertig, beendet es den Stream wieder; YouTube schließt die Übertragung von selbst.
 
 - Nur der gewählte Drucker löst aus, und erst ab einer Mindestdauer – kurze Testdrucke starten keinen Stream.
 - Jeder Druck einmal: Wer den Stream von Hand beendet, bekommt ihn für diesen Druck nicht zurück.
