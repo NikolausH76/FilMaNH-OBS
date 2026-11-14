@@ -1,0 +1,241 @@
+<!doctype html>
+<!-- Browser preview of the ad spots in a scaled-down 1920×1080 frame (no OBS). -->
+<html lang="de">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>FilMaNH Werbung – Vorschau</title>
+		<link rel="stylesheet" href="spots.css" />
+		<style>
+			html,
+			body {
+				background: #0b0c0e;
+				overflow: auto;
+			}
+			body {
+				margin: 0;
+				color: #e9ecf1;
+				font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+			}
+			header {
+				position: sticky;
+				top: 0;
+				z-index: 5;
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 10px;
+				padding: 14px 24px;
+				background: #0b0c0e;
+				border-bottom: 1px solid #22252b;
+			}
+			h1 {
+				font-size: 17px;
+				font-weight: 650;
+				margin: 0 14px 0 0;
+				white-space: nowrap;
+			}
+			button,
+			select {
+				font: inherit;
+				font-size: 14px;
+				color: #e9ecf1;
+				background: #1b1e24;
+				border: 1px solid #2c3039;
+				border-radius: 8px;
+				padding: 7px 12px;
+				cursor: pointer;
+			}
+			button:hover {
+				border-color: #7c9cff;
+			}
+			button.haupt {
+				background: #2a59d6;
+				border-color: #2a59d6;
+			}
+			label {
+				font-size: 14px;
+				color: #a3aab8;
+				display: flex;
+				align-items: center;
+				gap: 6px;
+			}
+			.trenner {
+				width: 1px;
+				height: 22px;
+				background: #2c3039;
+				margin: 0 4px;
+			}
+			.rahmen {
+				position: relative;
+				width: min(96vw, 1600px);
+				aspect-ratio: 16 / 9;
+				margin: 20px auto 12px;
+				border-radius: 12px;
+				overflow: hidden;
+				box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+				outline: 1px solid #22252b;
+			}
+			.rahmen .buehne {
+				position: absolute;
+				left: 0;
+				top: 0;
+				transform-origin: 0 0;
+			}
+			.quelle {
+				position: absolute;
+				box-sizing: border-box;
+				border: 3px dashed rgba(255, 255, 255, 0.35);
+				border-radius: 16px;
+				color: rgba(255, 255, 255, 0.55);
+				font: 600 26px -apple-system, system-ui, sans-serif;
+				display: grid;
+				place-items: center;
+				text-align: center;
+			}
+			.versteckt .quelle {
+				display: none;
+			}
+			.hinweis {
+				width: min(96vw, 1600px);
+				margin: 0 auto 32px;
+				color: #9aa1ad;
+				font-size: 14px;
+				line-height: 1.55;
+			}
+			.hinweis code {
+				color: #c9d3ff;
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<h1>FilMaNH-Werbung · Vorschau</h1>
+			<button data-zeige="marke">Marke</button>
+			<button data-zeige="funktion" id="funktion">Funktion 1</button>
+			<button data-zeige="karte">Karte mit QR-Code</button>
+			<button data-beispiel="live">Live-Druck</button>
+			<button data-beispiel="ende">Abschlusskarte</button>
+			<button id="ereignis">Ereignis</button>
+			<span class="trenner"></span>
+			<button id="ablauf" class="haupt">Ablauf testen (alle 9 s)</button>
+			<button id="stopp">Stopp</button>
+			<span class="trenner"></span>
+			<label><input type="checkbox" id="quellen" checked /> Deine Quellen</label>
+			<label
+				>Hintergrund
+				<select id="hintergrund">
+					<option value="kamera">Druckerkamera</option>
+					<option value="dunkel">Dunkel</option>
+					<option value="hell">Hell</option>
+				</select></label
+			>
+		</header>
+
+		<div class="rahmen" id="rahmen">
+			<div class="buehne hintergrund-kamera" id="buehne">
+				<div class="quelle" style="left: 1309px; top: 12px; width: 597px; height: 221px">FilMaNH Druckerstatus</div>
+				<div class="quelle" style="left: 0; top: 480px; width: 600px; height: 600px">FilMaNH 3D-Modell</div>
+			</div>
+		</div>
+
+		<p class="hinweis">
+			So erscheint es in OBS (Bild 1920×1080, hier verkleinert). Live-Druck und Abschlusskarte zeigen hier Beispieldaten – in OBS
+			kommen sie aus FilMaNH. Gestrichelt: deine Druckerstatus-Tafel und das
+			3D-Modell an ihren Plätzen in der Szene „drzcker“. In der Vorschau steht ein Spot 6 Sekunden, im Stream
+			<span id="dauer"></span> Sekunden, alle <span id="takt"></span> Minuten. Texte, Takt und Positionen stehen in
+			<code>einstellungen.js</code> – nach Änderungen diese Seite neu laden (⌘R). In OBS stellst du alles in den Eigenschaften der
+			Quelle „FilMaNH Werbung“ ein.
+		</p>
+
+		<script src="einstellungen.js"></script>
+		<script src="qrcode.js"></script>
+		<script src="spots.js"></script>
+		<script>
+			const W = FilmanhWerbung;
+			const buehne = document.getElementById("buehne");
+			const rahmen = document.getElementById("rahmen");
+			W.setzeBuehne(buehne);
+
+			const passe = () => (buehne.style.transform = `scale(${rahmen.clientWidth / 1920})`);
+			window.addEventListener("resize", passe);
+			passe();
+
+			document.getElementById("dauer").textContent = W.cfg.dauerSekunden;
+			document.getElementById("takt").textContent = W.cfg.alleMinuten;
+
+			const anzahl = Math.max(1, W.cfg.funktionen.length);
+			let f = 0;
+			const knopfFunktion = document.getElementById("funktion");
+			document.querySelectorAll("[data-zeige]").forEach((b) =>
+				b.addEventListener("click", async () => {
+					W.ablaufStopp();
+					const art = b.dataset.zeige;
+					const opt = { dauer: 6 };
+					if (art === "funktion") {
+						opt.funktion = f;
+						f = (f + 1) % anzahl;
+						knopfFunktion.textContent = `Funktion ${f + 1}`;
+					}
+					await W.zeige(art, opt);
+				})
+			);
+			// Sample data; in the plugin it comes from FilMaNH
+			const beispiel = {
+				live: {
+					art: "live",
+					dauer: 6,
+					live: {
+						kicker: "Live aus FilMaNH",
+						titel: "Kabelhalter für den Schreibtisch v3",
+						zeile: "42 g PLA · Material ca. 0,85 € · noch 1 h 13 min",
+						prozent: 68,
+						prozentFormat: "{n} %",
+					},
+				},
+				ende: {
+					art: "ende",
+					dauer: 6,
+					ende: {
+						titel: "Fertig gedruckt!",
+						zeilen: ["Kabelhalter für den Schreibtisch v3", "42 g PLA", "Material ca. 0,85 €"],
+						zeile: "Verbrauch und Kosten automatisch gebucht",
+					},
+				},
+			};
+			document.querySelectorAll("[data-beispiel]").forEach((b) =>
+				b.addEventListener("click", () => {
+					W.ablaufStopp();
+					W.zeigeDaten(beispiel[b.dataset.beispiel]);
+				})
+			);
+			const ereignisse = [
+				{ typ: "start", symbol: "start", titel: "Neuer Druck gestartet", zeile: "Kabelhalter für den Schreibtisch v3 · P2S Werkstatt" },
+				{ typ: "milestone", symbol: "ring", titel: "50 % geschafft", zeile: "Kabelhalter für den Schreibtisch v3 · noch 47 min", prozent: 50, prozentFormat: "{n} %" },
+				{ typ: "color", symbol: "farbe", titel: "Farbwechsel", zeile: "PLA Orange · AMS 1 · Slot 3", farbe: "#FF6A13" },
+				{ typ: "low", symbol: "warnung", titel: "Spule fast leer", zeile: "Noch 120 g · PLA Orange · AMS 1 · Slot 3", farbe: "#FF6A13" },
+				{ typ: "pause", symbol: "pause", titel: "Druck pausiert", zeile: "Kabelhalter für den Schreibtisch v3" },
+				{ typ: "last", symbol: "schicht", titel: "Letzte Schicht!", zeile: "Kabelhalter für den Schreibtisch v3 · Schicht 240 von 240" },
+				{ typ: "failed", symbol: "abbruch", titel: "Druck abgebrochen", zeile: "Kabelhalter für den Schreibtisch v3" },
+				{ typ: "finish", symbol: "fertig", titel: "Fertig gedruckt!", zeile: "Kabelhalter für den Schreibtisch v3" },
+			];
+			let e = 0;
+			document.getElementById("ereignis").addEventListener("click", () => {
+				W.ablaufStopp();
+				W.zeigeDaten({ art: "ereignis", dauer: 5, position: "oben-links", ereignis: ereignisse[e++ % ereignisse.length] });
+			});
+			document.getElementById("ablauf").addEventListener("click", () => {
+				W.ablaufStopp();
+				W.ablauf(9000, 300, 6);
+			});
+			document.getElementById("stopp").addEventListener("click", () => W.ablaufStopp());
+			document.getElementById("quellen").addEventListener("change", (e) => buehne.classList.toggle("versteckt", !e.target.checked));
+			document.getElementById("hintergrund").addEventListener("change", (e) => {
+				buehne.classList.remove("hintergrund-kamera", "hintergrund-dunkel", "hintergrund-hell");
+				buehne.classList.add(`hintergrund-${e.target.value}`);
+			});
+
+			setTimeout(() => W.zeige("marke", { dauer: 6 }), 500);
+		</script>
+	</body>
+</html>

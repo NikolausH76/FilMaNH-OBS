@@ -1,0 +1,516 @@
+:root {
+	--grund: rgba(16, 17, 21, 0.94);
+	--rand: rgba(255, 255, 255, 0.09);
+	--text: #f3f5f8;
+	--leise: #a3aab8;
+	--akzent: #7c9cff;
+	--akzent-tief: #2a59d6;
+	--schatten: 0 24px 60px rgba(0, 0, 0, 0.45);
+	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	overflow: hidden;
+}
+
+.buehne {
+	position: relative;
+	width: 1920px;
+	height: 1080px;
+	overflow: hidden;
+}
+
+/* ---------- Shared ---------- */
+
+.spot {
+	position: absolute;
+	color: var(--text);
+	background: var(--grund);
+	border: 1px solid var(--rand);
+	border-radius: 24px;
+	box-shadow: var(--schatten), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+	overflow: hidden;
+	box-sizing: border-box;
+	will-change: transform, opacity, clip-path;
+}
+
+.leiste {
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	height: 4px;
+	width: 100%;
+	background: linear-gradient(90deg, var(--akzent-tief), var(--akzent));
+	transform-origin: left center;
+}
+
+.glanz {
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.1) 50%, transparent 62%);
+	transform: translateX(-120%);
+	pointer-events: none;
+}
+
+.logo {
+	display: block;
+	overflow: visible;
+}
+
+.logo .spule {
+	transform-origin: 256px 256px;
+}
+
+/* ---------- Positions (5 % safe area) ---------- */
+
+/* --skala is set by the plugin; spots scale from the edge they are anchored to */
+.spot { scale: var(--skala, 1); }
+.pos-unten-rechts { right: 96px; bottom: 54px; transform-origin: right bottom; }
+.pos-unten-links { left: 96px; bottom: 54px; transform-origin: left bottom; }
+.pos-oben-rechts { right: 96px; top: 54px; transform-origin: right top; }
+.pos-oben-links { left: 96px; top: 54px; transform-origin: left top; }
+.pos-rechts-mitte { right: 96px; top: 300px; transform-origin: right center; }
+.pos-links-mitte { left: 96px; top: 300px; transform-origin: left center; }
+/* Lower third (1200 wide) centred */
+.pos-unten-mitte { left: 360px; bottom: 54px; transform-origin: center bottom; }
+.pos-oben-mitte { left: 360px; top: 54px; transform-origin: center top; }
+
+/* ---------- Lower third 1200 × 150 ---------- */
+
+.binde {
+	width: 1200px;
+	height: 150px;
+	display: flex;
+	align-items: center;
+	gap: 28px;
+	padding: 0 36px 0 20px;
+}
+
+.binde .logo,
+.binde .kachel {
+	width: 110px;
+	height: 110px;
+	flex: none;
+}
+
+.binde .texte {
+	flex: 1;
+	min-width: 0;
+}
+
+.binde .kicker {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-size: 17px;
+	font-weight: 600;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	color: var(--leise);
+	margin-bottom: 4px;
+}
+
+.binde .kicker .logo {
+	width: 24px;
+	height: 24px;
+	flex: none;
+}
+
+.binde .kicker > span:last-child {
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.binde .kicker .live-punkt {
+	flex: none;
+}
+
+.binde .titel {
+	font-size: 44px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	line-height: 1.08;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.binde.funktion .titel {
+	font-size: 38px;
+}
+
+.binde .slogan {
+	font-size: 28px;
+	font-weight: 600;
+	color: var(--akzent);
+	line-height: 1.2;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.binde .zeile {
+	font-size: 21px;
+	color: var(--leise);
+	margin-top: 6px;
+	line-height: 1.25;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.binde .pille {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	padding: 12px 22px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--akzent) 14%, transparent);
+	border: 1px solid color-mix(in srgb, var(--akzent) 35%, transparent);
+	color: var(--akzent);
+	font-size: 20px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.kachel {
+	border-radius: 26px;
+	background: linear-gradient(145deg, var(--akzent-tief), var(--akzent));
+	box-shadow: 0 8px 24px color-mix(in srgb, var(--akzent-tief) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+	display: grid;
+	place-items: center;
+}
+
+.kachel svg {
+	width: 66px;
+	height: 66px;
+	overflow: visible;
+}
+
+.kachel .linie {
+	fill: none;
+	stroke: #fff;
+	stroke-width: 3;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.kachel .punkt {
+	fill: #fff;
+	transform-box: fill-box;
+	transform-origin: center;
+}
+
+/* ---------- Card 480 × 400 ---------- */
+
+.karte {
+	width: 480px;
+	height: 400px;
+	padding: 28px;
+	display: flex;
+	flex-direction: column;
+}
+
+.karte .kopf {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+
+.karte .kopf .logo {
+	width: 58px;
+	height: 58px;
+}
+
+.karte .marke {
+	font-size: 28px;
+	font-weight: 700;
+	line-height: 1.1;
+}
+
+.karte .geraete {
+	font-size: 16px;
+	color: var(--leise);
+	margin-top: 3px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.karte .kopf-text {
+	min-width: 0;
+}
+
+.karte .spalte {
+	min-width: 0;
+	flex: 1;
+}
+
+.karte .mitte {
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	margin-top: 24px;
+}
+
+.karte .qr {
+	width: 186px;
+	height: 186px;
+	flex: none;
+	background: #fff;
+	border-radius: 16px;
+	padding: 11px;
+	box-sizing: border-box;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.karte .qr svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.karte .titel,
+.karte .text {
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.karte .titel {
+	font-size: 29px;
+	font-weight: 700;
+	line-height: 1.12;
+	letter-spacing: -0.01em;
+	-webkit-line-clamp: 2;
+}
+
+.karte .text {
+	font-size: 18px;
+	color: var(--leise);
+	margin-top: 10px;
+	line-height: 1.35;
+	-webkit-line-clamp: 5;
+}
+
+.karte .text.zeilen {
+	display: block;
+}
+
+.karte .text.zeilen span {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.karte .text.zeilen .name {
+	white-space: normal;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+/* No QR code (link too long) */
+.karte.ohne-qr .mitte {
+	min-height: 186px;
+}
+
+.karte .link {
+	margin-top: auto;
+	font-size: 18px;
+	font-weight: 600;
+	color: var(--akzent);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* ---------- Backgrounds for previews only (transparent in OBS) ---------- */
+
+.hintergrund-kamera {
+	background:
+		radial-gradient(ellipse 70% 55% at 50% 72%, rgba(120, 128, 140, 0.35), transparent 70%),
+		radial-gradient(ellipse 40% 30% at 52% 40%, rgba(255, 220, 170, 0.12), transparent 70%),
+		linear-gradient(180deg, #1d2024 0%, #2b2f35 55%, #15171a 100%);
+}
+
+.hintergrund-kamera::before {
+	content: "";
+	position: absolute;
+	left: 18%;
+	right: 18%;
+	bottom: 6%;
+	height: 42%;
+	background:
+		repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 64px),
+		repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 64px),
+		linear-gradient(180deg, #3a3f46, #23262b);
+	transform: perspective(900px) rotateX(55deg);
+	transform-origin: bottom center;
+	border-radius: 12px;
+	box-shadow: 0 0 120px rgba(0, 0, 0, 0.6) inset;
+}
+
+.hintergrund-dunkel {
+	background: #101114;
+}
+
+.hintergrund-hell {
+	background: linear-gradient(180deg, #d9dde3, #b9bfc8);
+}
+
+/* ---------- Live spot ---------- */
+
+.fortschritt {
+	position: relative;
+}
+
+.fortschritt > * {
+	grid-area: 1 / 1;
+}
+
+.fortschritt .ring {
+	width: 92px;
+	height: 92px;
+}
+
+.fortschritt .spur,
+.fortschritt .voll {
+	fill: none;
+	stroke-width: 4.5;
+}
+
+.fortschritt .spur {
+	stroke: rgba(255, 255, 255, 0.28);
+}
+
+.fortschritt .voll {
+	stroke: #fff;
+	stroke-linecap: round;
+}
+
+.fortschritt .prozent {
+	font-size: 22px;
+	font-weight: 700;
+	color: #fff;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.live-punkt {
+	width: 11px;
+	height: 11px;
+	border-radius: 50%;
+	background: #ff5a5a;
+	box-shadow: 0 0 0 0 rgba(255, 90, 90, 0.6);
+	animation: live-puls 1.6s ease-out infinite;
+}
+
+@keyframes live-puls {
+	0% { box-shadow: 0 0 0 0 rgba(255, 90, 90, 0.6); }
+	70% { box-shadow: 0 0 0 10px rgba(255, 90, 90, 0); }
+	100% { box-shadow: 0 0 0 0 rgba(255, 90, 90, 0); }
+}
+
+.karte.ende .titel {
+	color: #3ecf6e;
+}
+
+/* ---------- Event banner 760 × 116 ---------- */
+
+.binde.ereignis {
+	width: 760px;
+	height: 116px;
+	gap: 22px;
+	padding: 0 30px 0 16px;
+}
+
+.binde.ereignis .kachel {
+	width: 84px;
+	height: 84px;
+	border-radius: 22px;
+}
+
+.binde.ereignis .kachel svg {
+	width: 46px;
+	height: 46px;
+}
+
+.binde.ereignis .fortschritt .ring {
+	width: 72px;
+	height: 72px;
+}
+
+.binde.ereignis .fortschritt .prozent {
+	font-size: 17px;
+}
+
+.binde.ereignis .titel {
+	font-size: 32px;
+}
+
+.binde.ereignis .zeile {
+	font-size: 20px;
+	margin-top: 4px;
+}
+
+/* Centred: (1920 − 760) / 2 and (1080 − 116) / 2 */
+.binde.ereignis.pos-oben-mitte,
+.binde.ereignis.pos-unten-mitte {
+	left: 580px;
+}
+
+.binde.ereignis.pos-links-mitte,
+.binde.ereignis.pos-rechts-mitte {
+	top: 482px;
+}
+
+/* Filament colour swatch; the light ring keeps black and white visible */
+.kachel.farbig {
+	background: linear-gradient(145deg, #2a2d35, #1b1d22);
+}
+
+.klecks {
+	width: 52px;
+	height: 52px;
+	border-radius: 50%;
+	box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.ereignis-low .kachel:not(.farbig),
+.ereignis-pause .kachel {
+	background: linear-gradient(145deg, #9a6214, #d18a1c);
+	box-shadow: 0 8px 24px rgba(183, 121, 31, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.ereignis-failed .kachel {
+	background: linear-gradient(145deg, #a8323a, #e25561);
+	box-shadow: 0 8px 24px rgba(168, 50, 58, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.ereignis-finish .kachel {
+	background: linear-gradient(145deg, #1c7a40, #2aa956);
+	box-shadow: 0 8px 24px rgba(35, 137, 74, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.ereignis-low .titel {
+	color: #f0a92e;
+}
+
+.ereignis-member .kachel,
+.ereignis-jubilee .kachel,
+.ereignis-gift .kachel {
+	background: linear-gradient(145deg, #1c7a40, #2aa956);
+	box-shadow: 0 8px 24px rgba(35, 137, 74, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}

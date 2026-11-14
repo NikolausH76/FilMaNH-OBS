@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Page for the plugin's „FilMaNH Werbung“ source: no timer of its own, spots arrive as "filmanhSpot" events. -->
+<html lang="de">
+	<head>
+		<meta charset="utf-8" />
+		<title>FilMaNH Werbung</title>
+		<link rel="stylesheet" href="spots.css" />
+	</head>
+	<body>
+		<div class="buehne" id="buehne"></div>
+		<script src="qrcode.js"></script>
+		<script src="spots.js"></script>
+		<script>
+			const buehne = document.getElementById("buehne");
+			FilmanhWerbung.setzeBuehne(buehne);
+			// Spots are laid out for 1920 px width; scale to the source size
+			const passe = () => {
+				const s = window.innerWidth / 1920 || 1;
+				buehne.style.transformOrigin = "0 0";
+				buehne.style.transform = `scale(${s})`;
+				buehne.style.height = `${Math.round(window.innerHeight / s)}px`;
+			};
+			window.addEventListener("resize", passe);
+			passe();
+			window.addEventListener("filmanhSpot", (e) => FilmanhWerbung.zeigeDaten(e.detail));
+			window.addEventListener("filmanhStopp", (e) => FilmanhWerbung.stopp(Boolean(e.detail && e.detail.sofort)));
+		</script>
+	</body>
+</html>

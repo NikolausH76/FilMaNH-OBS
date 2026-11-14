@@ -1,0 +1,51 @@
+{
+  "computer": "Mac mini",
+  "version": "1.2.3",
+  "addresses": ["192.168.1.20", "mac-mini.local"],
+  "port": 47474,
+  "low_threshold_g": 150,
+  "currency": "EUR",
+  "show_gross": true,
+  "spools": [
+    {"id": 11, "number": 11, "filament_id": 3, "vendor": "Bambu Lab", "name": "PLA Basic", "material": "PLA", "color_name": "Jadeweiß", "colors": ["#FFFFFF"], "remaining_g": 412.4, "initial_g": 1000, "price": {"net_minor": 1680, "gross_minor": 1999, "vat_bp": 1900, "currency": "EUR"}},
+    {"id": 12, "number": 12, "filament_id": 4, "vendor": "Bambu Lab", "name": "PLA Matte", "material": "PLA", "color_name": "Anthrazit", "colors": ["#3B3B3B"], "remaining_g": 803, "initial_g": 1000},
+    {"id": 13, "number": 13, "filament_id": 5, "vendor": "Bambu Lab", "name": "PLA Basic", "material": "PLA", "color_name": "Orange", "colors": ["#FF6A13"], "remaining_g": 640, "initial_g": 1000},
+    {"id": 14, "number": 14, "filament_id": 6, "vendor": "Sunlu", "name": "PLA Silk Dual", "material": "PLA", "color_name": "Gold/Silber", "colors": ["#D4AF37", "#C0C0C0"], "remaining_g": 220, "initial_g": 1000},
+    {"id": 15, "number": 15, "filament_id": 7, "vendor": "Bambu Lab", "name": "PETG HF", "material": "PETG", "color_name": "Blau", "colors": ["#0A2CA5"], "remaining_g": 955, "initial_g": 1000}
+  ],
+  "printers": [
+    {
+      "serial": "TEST00000000001", "name": "P2S Werkstatt", "model": "P2S", "connected": true, "two_nozzles": false,
+      "state": "RUNNING", "percent": 62, "remaining_min": 84, "layer": 123, "total_layers": 240, "nozzle_temp_c": 219.6, "bed_temp_c": 55.0,
+      "job": "Kabelhalter für den Schreibtisch v3",
+      "units": [
+        {"ams_id": 0, "kind": "ams_2_pro", "humidity_pct": 18, "temp_c": 27.5, "drying_min": null, "slots": [
+          {"slot_id": 0, "spool_id": 11, "material": "PLA", "color": "#FFFFFF", "remain_pct": 41, "active": true, "printing": true},
+          {"slot_id": 1, "spool_id": 12, "material": "PLA", "color": "#3B3B3B", "remain_pct": 80, "active": false, "printing": false},
+          {"slot_id": 2, "spool_id": 13, "material": "PLA", "color": "#FF6A13", "remain_pct": 64, "active": false, "printing": false},
+          {"slot_id": 3, "spool_id": 14, "material": "PLA", "color": "#D4AF37", "remain_pct": null, "active": false, "printing": false}
+        ]},
+        {"ams_id": 128, "kind": "ams_ht", "humidity_pct": 12, "temp_c": 45, "drying_min": 120, "slots": [
+          {"slot_id": 0, "spool_id": 15, "material": "PETG", "color": "#0A2CA5", "remain_pct": 95, "active": false, "printing": false}
+        ]},
+        {"ams_id": 255, "kind": "external", "humidity_pct": null, "temp_c": null, "drying_min": null, "slots": [
+          {"slot_id": 0, "spool_id": null, "material": "", "color": null, "remain_pct": null, "active": false, "printing": false}
+        ]}
+      ],
+      "checks": []
+    },
+    {
+      "serial": "TEST00000000002", "name": "A1 mini", "model": "A1 mini", "connected": true, "two_nozzles": false,
+      "state": "FINISH", "percent": 100, "remaining_min": 0, "layer": 88, "total_layers": 88, "job": null,
+      "units": [
+        {"ams_id": 0, "kind": "ams_lite", "humidity_pct": null, "temp_c": null, "drying_min": null, "slots": [
+          {"slot_id": 0, "spool_id": null, "material": "PLA", "color": "#E8E8E8", "remain_pct": null, "active": false, "printing": false},
+          {"slot_id": 1, "spool_id": null, "material": "", "color": null, "remain_pct": null, "active": false, "printing": false},
+          {"slot_id": 2, "spool_id": null, "material": "PLA", "color": "#C12E1F", "remain_pct": null, "active": false, "printing": false},
+          {"slot_id": 3, "spool_id": null, "material": "", "color": null, "remain_pct": null, "active": false, "printing": false}
+        ]}
+      ],
+      "checks": []
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<!-- Browser preview of the chat with sample messages (no YouTube, no OBS). -->
+<html lang="de">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>FilMaNH Chat – Vorschau</title>
+		<link rel="stylesheet" href="chat.css" />
+		<style>
+			html,
+			body {
+				background: #0b0c0e;
+				overflow: auto;
+				color: #e9ecf1;
+				font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+			}
+			header {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 10px;
+				align-items: center;
+				padding: 14px 24px;
+				border-bottom: 1px solid #22252b;
+			}
+			h1 {
+				font-size: 17px;
+				margin: 0 14px 0 0;
+			}
+			button {
+				font: inherit;
+				font-size: 14px;
+				color: #e9ecf1;
+				background: #1b1e24;
+				border: 1px solid #2c3039;
+				border-radius: 8px;
+				padding: 7px 12px;
+				cursor: pointer;
+			}
+			button.haupt {
+				background: #2a59d6;
+				border-color: #2a59d6;
+			}
+			.rahmen {
+				position: relative;
+				width: 520px;
+				height: 640px;
+				margin: 24px;
+				border-radius: 12px;
+				overflow: hidden;
+				outline: 1px dashed #3a3f4a;
+				background: radial-gradient(ellipse at 60% 30%, #3a3d44, #1d1f24 70%);
+			}
+			p {
+				margin: 0 24px 24px;
+				color: #9aa1ad;
+				font-size: 14px;
+				max-width: 760px;
+				line-height: 1.5;
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<h1>FilMaNH-Chat · Vorschau</h1>
+			<button data-art="text">Nachricht</button>
+			<button data-art="befehl">Befehl mit Antwort</button>
+			<button data-art="superchat">Super Chat</button>
+			<button data-art="member">Neues Mitglied</button>
+			<button data-art="gifting">Verschenkt</button>
+			<button id="loeschen">Letzte löschen</button>
+			<button id="ablauf" class="haupt">Ablauf</button>
+		</header>
+		<div class="rahmen"><div class="liste" id="liste"></div></div>
+		<p>
+			So sieht der Chat in OBS aus (Quelle „FilMaNH Chat“, hier 520 × 640). In OBS kommen die Nachrichten aus dem
+			YouTube-Chat; Größe, Anzahl, Sichtdauer, Profilbilder, Farbe und Filter stellst du in den Eigenschaften der Quelle
+			ein. Befehle wie <code>!filament</code> beantwortet das Plugin mit Daten aus FilMaNH.
+		</p>
+		<script src="chat.js"></script>
+		<script>
+			const C = window.FilmanhChat;
+			C.setzeStil({ maxNachrichten: 8, sichtbarMs: 0 });
+			let nr = 0;
+			const namen = ["Anna", "Ben", "Clara", "Dieter", "Eva", "Fritz", "Gina", "@druckfan"];
+			const texte = ["Hallo zusammen! 👋", "Wie lange dauert der Druck noch?", "Sieht richtig sauber aus 😍", "Welches Filament ist das?", "Der Drucker ist so leise!", "Grüße aus Hamburg!"];
+			const beispiele = {
+				text: () => ({ typ: "text", name: namen[nr % namen.length], rollen: nr % 4 === 0 ? "mitglied" : nr % 5 === 0 ? "moderator" : "", text: texte[nr % texte.length] }),
+				befehl: () => [
+					{ typ: "text", name: "Ben", text: "!filament" },
+					{ typ: "antwort", name: "Ben", befehl: "!filament", text: "PLA Basic Jadeweiß · AMS 1 · Slot 1 · noch 412 g" },
+				],
+				superchat: () => ({ typ: "superchat", name: "Clara", betrag: "5,00 €", farbe: "#00B8D4", text: "Tolle Drucke, weiter so!" }),
+				member: () => ({ typ: "member", name: "Dieter", stufe: "Filament-Freund" }),
+				gifting: () => ({ typ: "gifting", name: "Fritz", anzahl: 5, stufe: "Filament-Freund" }),
+			};
+			const zeige = (art) => {
+				const n = beispiele[art]();
+				for (const m of Array.isArray(n) ? n : [n]) C.hinzu({ id: "v" + ++nr, kanal: "k" + nr, ...m });
+			};
+			document.querySelectorAll("[data-art]").forEach((b) => b.addEventListener("click", () => zeige(b.dataset.art)));
+			document.getElementById("loeschen").addEventListener("click", () => C.weg([{ id: "v" + nr }]));
+			let takt = null;
+			document.getElementById("ablauf").addEventListener("click", () => {
+				if (takt) return clearInterval(takt), (takt = null);
+				const folge = ["text", "text", "befehl", "text", "superchat", "text", "member", "text", "gifting"];
+				let i = 0;
+				takt = setInterval(() => zeige(folge[i++ % folge.length]), 1600);
+			});
+			for (const a of ["text", "text", "befehl", "superchat", "member"]) zeige(a);
+		</script>
+	</body>
+</html>

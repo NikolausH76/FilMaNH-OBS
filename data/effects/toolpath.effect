@@ -1,0 +1,33 @@
+// Toolpath lines: per-vertex colour, optionally mixed towards a tint; output is premultiplied.
+
+uniform float4x4 ViewProj;
+uniform float4 tint; // rgb: tint colour, a: tint amount
+uniform float opacity;
+
+struct VertInOut {
+	float4 pos : POSITION;
+	float4 color : COLOR;
+};
+
+VertInOut VSToolpath(VertInOut vert_in)
+{
+	VertInOut vert_out;
+	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+	vert_out.color = vert_in.color;
+	return vert_out;
+}
+
+float4 PSToolpath(VertInOut vert_in) : TARGET
+{
+	float3 rgb = lerp(vert_in.color.rgb, tint.rgb, tint.a);
+	return float4(rgb * opacity, opacity);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSToolpath(vert_in);
+		pixel_shader  = PSToolpath(vert_in);
+	}
+}

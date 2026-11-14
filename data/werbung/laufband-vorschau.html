@@ -1,0 +1,237 @@
+<!doctype html>
+<!-- Browser preview of the ticker with sample data from a running print (no FilMaNH, no OBS). -->
+<html lang="de">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>FilMaNH Laufband – Vorschau</title>
+		<link rel="stylesheet" href="laufband.css" />
+		<style>
+			html,
+			body {
+				background: #0b0c0e;
+				overflow: auto;
+				color: #e9ecf1;
+				font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+			}
+			header {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 10px 16px;
+				align-items: center;
+				padding: 14px 24px;
+				border-bottom: 1px solid #22252b;
+				font-size: 14px;
+			}
+			h1 {
+				font-size: 17px;
+				margin: 0 8px 0 0;
+			}
+			button {
+				font: inherit;
+				color: #e9ecf1;
+				background: #1b1e24;
+				border: 1px solid #2c3039;
+				border-radius: 8px;
+				padding: 7px 12px;
+				cursor: pointer;
+			}
+			label {
+				display: inline-flex;
+				gap: 8px;
+				align-items: center;
+				color: #b8bfcb;
+			}
+			.rahmen {
+				position: relative;
+				width: min(1280px, calc(100vw - 48px));
+				aspect-ratio: 16 / 9;
+				margin: 24px;
+				border-radius: 12px;
+				overflow: hidden;
+				outline: 1px dashed #3a3f4a;
+				background:
+					radial-gradient(ellipse at 55% 35%, rgba(152, 226, 198, 0.18), transparent 45%),
+					radial-gradient(ellipse at 60% 30%, #3a3d44, #1d1f24 70%);
+			}
+			.rahmen .platzhalter {
+				position: absolute;
+				inset: 0 0 8% 0;
+				display: grid;
+				place-items: center;
+				color: #6d7380;
+				font-size: 15px;
+			}
+			.unten {
+				position: absolute;
+				left: 0;
+				right: 0;
+				bottom: 0;
+				height: calc(100% * 64 / 1080);
+			}
+			p {
+				margin: 0 24px 24px;
+				color: #9aa1ad;
+				font-size: 14px;
+				max-width: 820px;
+				line-height: 1.5;
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<h1>FilMaNH Laufband – Vorschau</h1>
+			<label>Tempo <input id="tempo" type="range" min="1" max="10" value="5" /></label>
+			<label>Höhe
+				<select id="hoehe">
+					<option value="48">48 px</option>
+					<option value="64" selected>64 px</option>
+					<option value="80">80 px</option>
+				</select>
+			</label>
+			<label><input id="warnung" type="checkbox" checked /> Warnung „reicht nicht“</label>
+			<label><input id="kopf" type="checkbox" checked /> Kopf „FilMaNH“</label>
+			<button id="druck">Druck beenden</button>
+		</header>
+		<div class="rahmen" id="rahmen">
+			<div class="platzhalter">Kamerabild des Druckers</div>
+			<div class="unten" id="unten">
+				<div class="band" id="band">
+					<div class="marke" id="marke"><i></i><span>FilMaNH</span></div>
+					<div class="bahn" id="bahn"><div class="zug" id="zug"></div></div>
+				</div>
+			</div>
+		</div>
+		<p>
+			Beispieldaten: Der Druck schreitet alle zwei Sekunden um eine Schicht fort. Neue Werte erscheinen beim nächsten
+			Durchlauf eines Eintrags – was gerade läuft, springt nicht. Warnungen kommen nach je drei normalen Einträgen.
+		</p>
+		<script src="laufband.js"></script>
+		<script>
+			const s = { schicht: 212, gesamt: 640, duese: 219.6, bett: 55.1, laeuft: true };
+			const farben = [
+				{ name: "Gelb", farbe: "#F4D03F", bis: 299, gesamtG: 118 },
+				{ name: "Mint", farbe: "#98E2C6", bis: 624, gesamtG: 486 },
+				{ name: "Schwarz", farbe: "#2A2A2E", bis: 640, gesamtG: 152 },
+			];
+			const g = (n) => `${Math.round(n)} g`;
+			const euro = (n) => n.toFixed(2).replace(".", ",") + " €";
+			function uhr(min) {
+				const d = new Date(Date.now() + min * 60000);
+				return d.toTimeString().slice(0, 5);
+			}
+			function dauer(min) {
+				const h = Math.floor(min / 60);
+				return h ? `${h} h ${min % 60} min` : `${min} min`;
+			}
+			function eintraege() {
+				const rest = Math.round((s.gesamt - s.schicht) * 1.9);
+				const anteil = s.schicht / s.gesamt;
+				const liste = [
+					{
+						id: "fortschritt",
+						teile: [
+							{ t: "Schicht", leise: true },
+							{ t: `${s.schicht} / ${s.gesamt}`, wert: true },
+							{ t: "·", leise: true },
+							{ t: "noch", leise: true },
+							{ t: dauer(rest), wert: true },
+							{ t: "· fertig um", leise: true },
+							{ t: uhr(rest), wert: true },
+						],
+					},
+					{
+						id: "temperatur",
+						teile: [
+							{ t: "Düse", leise: true },
+							{ t: `${Math.round(s.duese)} °C`, wert: true },
+							{ t: "· Bett", leise: true },
+							{ t: `${Math.round(s.bett)} °C`, wert: true },
+						],
+					},
+				];
+				for (const f of farben) {
+					const fertig = s.schicht >= f.bis;
+					const gedruckt = fertig ? f.gesamtG : f.gesamtG * Math.min(1, s.schicht / f.bis);
+					liste.push({
+						id: `farbe-${f.name}`,
+						teile: fertig
+							? [{ farbe: f.farbe, t: f.name, wert: true }, { t: "fertig gedruckt ·", leise: true }, { t: g(f.gesamtG), wert: true }]
+							: [
+									{ farbe: f.farbe, t: f.name, wert: true },
+									{ t: "noch", leise: true },
+									{ t: `${f.bis - s.schicht} Schichten`, wert: true },
+									{ t: "·", leise: true },
+									{ t: `${g(gedruckt)} von ${g(f.gesamtG)}`, wert: true },
+								],
+					});
+				}
+				liste.push(
+					{
+						id: "wechsel",
+						teile: [
+							{ t: "Nächster Farbwechsel:", leise: true },
+							{ farbe: "#98E2C6", t: "Mint", wert: true },
+							{ t: "in Schicht", leise: true },
+							{ t: String(s.schicht + 3), wert: true },
+						],
+					},
+					{
+						id: "kosten",
+						teile: [
+							{ t: "Kosten bisher", leise: true },
+							{ t: euro(6.9 * anteil), wert: true },
+							{ t: "· erwartet", leise: true },
+							{ t: euro(6.9), wert: true },
+							{ t: "(Filament 5,85 € · Strom 1,05 €)", leise: true },
+						],
+					},
+					{
+						id: "feuchte",
+						teile: [
+							{ t: "AMS 1", leise: true },
+							{ t: "18 % Feuchte · 27 °C", wert: true },
+							{ t: "· AMS 2", leise: true },
+							{ t: "21 % Feuchte · 26 °C", wert: true },
+						],
+					},
+				);
+				if (document.getElementById("warnung").checked)
+					liste.push({
+						id: "reicht-nicht-mint",
+						art: "warnung",
+						teile: [
+							{ farbe: "#98E2C6", t: "Mint reicht voraussichtlich nicht –", wert: true },
+							{ t: "es fehlen ca. 35 g", wert: true },
+						],
+					});
+				return liste;
+			}
+			function sende() {
+				window.FilmanhLaufband.setze({
+					stil: {
+						tempo: Number(document.getElementById("tempo").value),
+						marke: document.getElementById("kopf").checked ? "FilMaNH" : "",
+					},
+					eintraege: s.laeuft ? eintraege() : [],
+				});
+			}
+			const knopf = document.getElementById("druck");
+			knopf.onclick = () => {
+				s.laeuft = !s.laeuft;
+				knopf.textContent = s.laeuft ? "Druck beenden" : "Druck starten";
+				sende();
+			};
+			document.getElementById("hoehe").onchange = (e) =>
+				(document.getElementById("unten").style.height = `calc(100% * ${e.target.value} / 1080)`);
+			for (const id of ["tempo", "warnung", "kopf"]) document.getElementById(id).oninput = sende;
+			setInterval(() => {
+				if (s.schicht < s.gesamt) s.schicht++;
+				s.duese = 219 + Math.random() * 1.6;
+				s.bett = 54.6 + Math.random() * 0.8;
+				sende();
+			}, 2000);
+			sende();
+		</script>
+	</body>
+</html>

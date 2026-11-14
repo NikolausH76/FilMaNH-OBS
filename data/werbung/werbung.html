@@ -1,0 +1,21 @@
+<!doctype html>
+<!--
+	Standalone ad overlay: add as an OBS browser source (local file, 1920 × 1080); timing comes from einstellungen.js.
+	Browser test: werbung.html?test=8&hintergrund=kamera (a spot every 8 seconds).
+-->
+<html lang="de">
+	<head>
+		<meta charset="utf-8" />
+		<title>FilMaNH Werbung</title>
+		<link rel="stylesheet" href="spots.css" />
+	</head>
+	<body>
+		<div class="buehne" id="buehne"></div>
+		<script src="einstellungen.js"></script>
+		<script src="qrcode.js"></script>
+		<script src="spots.js"></script>
+		<script>
+			FilmanhWerbung.start(new URLSearchParams(location.search));
+		</script>
+	</body>
+</html>
