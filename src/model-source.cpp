@@ -251,6 +251,7 @@ struct Prepared {
 	std::optional<filmanh::JobFile> file;
 	std::shared_ptr<const filmanh::Toolpath> toolpath;
 	std::vector<std::string> slice_colors;
+	std::vector<std::string> colors; // per filament as drawn (#RRGGBB, empty = unknown)
 	std::string key;
 	std::unique_ptr<Geometry> geometry;
 	std::string error;
@@ -303,6 +304,7 @@ Prepared prepare_inner(const Request &r)
 	out.file = file;
 	out.toolpath = tp;
 	out.slice_colors = slice;
+	out.colors = chosen;
 	out.key = key;
 	if (key == r.current_key) {
 		out.what = Prepared::Unchanged;
@@ -368,6 +370,7 @@ struct Model {
 	std::optional<filmanh::JobFile> file;
 	std::shared_ptr<const filmanh::Toolpath> toolpath;
 	std::vector<std::string> slice_colors;
+	std::vector<std::string> colors;
 	std::string key;
 	std::string slot_color; // last reported spool (survives short gaps, e.g. while purging)
 	std::string recent;     // last printer that was printing (for "automatic" after the print ends)
@@ -428,6 +431,7 @@ void reset_print(Model *m, std::optional<int64_t> start_ms)
 	m->file.reset();
 	m->toolpath.reset();
 	m->slice_colors.clear();
+	m->colors.clear();
 	m->key.clear();
 	m->slot_color.clear();
 	m->last_error.clear();
@@ -555,6 +559,7 @@ void apply_prepared(Model *m, Prepared r)
 	m->file = r.file;
 	m->toolpath = r.toolpath;
 	m->slice_colors = r.slice_colors;
+	m->colors = std::move(r.colors);
 	m->key = r.key;
 }
 
@@ -905,6 +910,20 @@ bool model_capture(obs_source_t *source, std::vector<uint8_t> &rgba, uint32_t &w
 	}
 	obs_leave_graphics();
 	return ok;
+}
+
+bool model_print(obs_source_t *source, std::shared_ptr<const filmanh::Toolpath> &toolpath,
+		 std::vector<std::string> &colors)
+{
+	const char *id = source ? obs_source_get_id(source) : nullptr;
+	if (!id || strcmp(id, kSourceId) != 0)
+		return false;
+	auto *m = static_cast<Model *>(obs_obj_get_data(source));
+	if (!m || !m->visible || !m->file || !m->toolpath)
+		return false;
+	toolpath = m->toolpath;
+	colors = m->colors;
+	return true;
 }
 
 void register_model_source()

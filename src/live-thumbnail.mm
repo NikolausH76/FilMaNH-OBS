@@ -9,6 +9,7 @@
 #include "filmanh-client.h"
 #include "job-files.h"
 #include "model-source.h"
+#include "realistic-render.h"
 #include "source-common.h"
 #include "spot-common.h"
 #include "werbung-format.h"
@@ -186,7 +187,7 @@ struct Line {
 };
 
 // The glyphs as one path, baseline at y (the context is flipped, glyphs are not)
-CGPathRef text_path(const Line &line, CGFloat x, CGFloat y)
+CF_RETURNS_RETAINED CGPathRef text_path(const Line &line, CGFloat x, CGFloat y)
 {
 	CGMutablePathRef path = CGPathCreateMutable();
 	CFArrayRef runs = CTLineGetGlyphRuns(line.ref);
@@ -247,8 +248,9 @@ void draw_image(CGContextRef ctx, CGImageRef img, CGRect r)
 	CGContextRestoreGState(ctx);
 }
 
-CGGradientRef gradient(CGColorSpaceRef cs, std::initializer_list<std::pair<uint32_t, CGFloat>> stops,
-		       std::initializer_list<CGFloat> at, CGFloat alpha = 1)
+CF_RETURNS_RETAINED CGGradientRef gradient(CGColorSpaceRef cs,
+					   std::initializer_list<std::pair<uint32_t, CGFloat>> stops,
+					   std::initializer_list<CGFloat> at, CGFloat alpha = 1)
 {
 	std::vector<CGFloat> comp;
 	for (const auto &[rgb, a] : stops)
@@ -308,7 +310,7 @@ void draw_icon(CGContextRef ctx, Icon icon, CGFloat cx, CGFloat cy)
 }
 
 // The logo, cut to its visible part (a dark or transparent margin is dropped, the background is black anyway)
-CGImageRef load_logo(const std::string &path)
+CF_RETURNS_RETAINED CGImageRef load_logo(const std::string &path)
 {
 	if (path.empty())
 		return nullptr;
@@ -727,10 +729,24 @@ void LiveThumbnail::tick(float seconds)
 	if (model_ && model_capture(model_, *pixels, w, h)) {
 		const std::string id = video_id_, logo = logo_;
 		auto facts = std::make_shared<Facts>(gather(serial_));
+		std::shared_ptr<const filmanh::Toolpath> toolpath;
+		std::vector<std::string> colors;
+		model_print(model_, toolpath, colors);
 		try {
-			upload_ = std::async(std::launch::async, [id, logo, facts, pixels, w, h] {
+			// Rendered as plastic in the background; the captured line view is the fallback
+			upload_ = std::async(std::launch::async, [id, logo, facts, pixels, w, h, toolpath, colors] {
 				@autoreleasepool {
-					upload(id, compose(*facts, pixels.get(), w, h, nullptr, logo), "dem 3D-Modell");
+					std::vector<uint8_t> real;
+					std::string error = "kein Modell";
+					if (toolpath && render_realistic(*toolpath, colors, uint32_t(kModelW), uint32_t(kHeight),
+									 real, error)) {
+						upload(id, compose(*facts, &real, uint32_t(kModelW), uint32_t(kHeight), nullptr, logo),
+						       "dem 3D-Modell");
+						return;
+					}
+					blog(LOG_WARNING, "[filmanh] Vorschaubild: Modell nicht gerendert (%s) – Linienansicht",
+					     error.c_str());
+					upload(id, compose(*facts, pixels.get(), w, h, nullptr, logo), "dem 3D-Modell (Linien)");
 				}
 			});
 		} catch (...) {
