@@ -132,12 +132,9 @@ void show(Phase phase, const std::string &error = {}, const std::string &title =
 	bump();
 }
 
-std::string strip_brand(std::string model)
+std::string strip_brand(const std::string &model)
 {
-	const std::string brand = "Bambu Lab ";
-	if (model.rfind(brand, 0) == 0)
-		model.erase(0, brand.size());
-	return model;
+	return split_model(model).model;
 }
 
 std::string print_key(const filmanh::Printer &p)
@@ -162,8 +159,8 @@ std::string fill_from(const std::string &tpl, const filmanh::Snapshot &snap, con
 		material = f.material;
 		remaining = spot::duration_text(p.remaining_min);
 	}
-	return auto_live_fill(tpl, strip_brand(p.model), p.name.empty() ? strip_brand(p.model) : p.name, job, material,
-			      remaining, lines);
+	const ModelName m = split_model(p.model);
+	return auto_live_fill(tpl, m.brand, m.model, p.name.empty() ? m.model : p.name, job, material, remaining, lines);
 }
 
 bool numbered(const std::string &key)
@@ -400,8 +397,8 @@ void request(const AutoLiveSettings &cfg, const filmanh::Snapshot *snap, const f
 		req.title = fill_from(cfg.title, *snap, *p, printing, false);
 		req.description = fill_from(cfg.description, *snap, *p, printing, true);
 	} else {
-		req.title = auto_live_fill(cfg.title, "", "", "", "", "", false);
-		req.description = auto_live_fill(cfg.description, "", "", "", "", "", true);
+		req.title = auto_live_fill(cfg.title, "", "", "", "", "", "", false);
+		req.description = auto_live_fill(cfg.description, "", "", "", "", "", "", true);
 	}
 	run.ticket = youtube::Client::shared().prepare_broadcast(req);
 	run.key = key;
@@ -792,10 +789,38 @@ std::string hashtag_text(const std::string &value)
 	return tag;
 }
 
-std::string auto_live_fill(const std::string &tpl, const std::string &model, const std::string &printer,
-			   const std::string &job, const std::string &material, const std::string &remaining, bool lines)
+ModelName split_model(const std::string &full)
 {
+	static const char *brands[] = {"Bambu Lab", "Snapmaker", "Creality", "Original Prusa", "Prusa", "Anycubic",
+				       "Elegoo", "Flashforge", "FlashForge", "QIDI", "Qidi", "Sovol", "Voron"};
+	for (const char *b : brands) {
+		const size_t n = strlen(b);
+		if (full.size() > n + 1 && full.compare(0, n, b) == 0 && full[n] == ' ')
+			return {b, full.substr(n + 1)};
+	}
+	return {"", full};
+}
+
+std::string auto_live_fill(const std::string &template_text, const std::string &brand, const std::string &model,
+			   const std::string &printer, const std::string &job, const std::string &material,
+			   const std::string &remaining, bool lines)
+{
+	// Older texts (and own ones) name Bambu Lab outright: follow the printer's brand instead
+	std::string tpl = template_text;
+	if (brand != "Bambu Lab") {
+		auto replace_all = [&tpl](const std::string &from, const std::string &to) {
+			for (size_t at = tpl.find(from); at != std::string::npos; at = tpl.find(from, at + to.size()))
+				tpl.replace(at, from.size(), to);
+		};
+		replace_all("Bambu Lab {modell}", brand.empty() ? "{modell}" : "{marke} {modell}");
+		replace_all("Bambu Lab {model}", brand.empty() ? "{model}" : "{brand} {model}");
+		replace_all("#BambuLab", "#{marke}");
+		if (brand.empty())
+			for (const char *gone : {"#{marke} ", "#{brand} ", "{marke} ", "{brand} "})
+				replace_all(gone, "");
+	}
 	const std::pair<const char *, const std::string *> values[] = {
+		{"marke", &brand},	{"brand", &brand},
 		{"modell", &model},	{"model", &model},	 {"drucker", &printer}, {"printer", &printer},
 		{"auftrag", &job},	{"job", &job},		 {"material", &material}, {"restzeit", &remaining},
 		{"time", &remaining}};

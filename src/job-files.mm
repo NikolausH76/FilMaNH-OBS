@@ -191,6 +191,24 @@ std::string filmanh_jobs_dir()
 	}
 }
 
+std::optional<std::string> filmanh_display_of()
+{
+	@autoreleasepool {
+		const std::string jobs = filmanh_jobs_dir();
+		if (jobs.size() <= 7)
+			return std::nullopt;
+		// hauptgeraet.json next to the print folders; only "active" and "name" are read
+		NSString *path = [ns(jobs.substr(0, jobs.size() - 7)) stringByAppendingPathComponent:@"hauptgeraet.json"];
+		NSData *data = [NSData dataWithContentsOfFile:path];
+		id obj = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+		if (![obj isKindOfClass:NSDictionary.class] || ![obj[@"active"] isKindOfClass:NSNumber.class] ||
+		    ![obj[@"active"] boolValue])
+			return std::nullopt;
+		id name = obj[@"name"];
+		return [name isKindOfClass:NSString.class] && [name length] ? utf8(name) : std::string("FilMaNH Station");
+	}
+}
+
 namespace {
 
 constexpr int kKeepRemoteJobs = 3;

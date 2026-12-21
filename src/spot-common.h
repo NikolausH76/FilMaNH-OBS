@@ -18,6 +18,10 @@ namespace filmanh_obs::spot {
 // Facts about a running (or just finished) print, already formatted for the placeholders
 struct PrintFacts {
 	std::string printer, job, material, grams, cost;
+	// Everything as in the ticker and the thumbnail: material, energy and machine time (FilMaNH 1.2.7+)
+	std::string total_cost;
+	// End card: FilMaNH has booked the print (values are the booked ones)
+	bool booked = false;
 	std::string color_name; // color name of the active spool
 	std::string slot;       // e.g. "AMS 1 · Slot 3"
 	std::string remaining;  // left on the spool ("120 g")
@@ -76,8 +80,12 @@ JobInfo lookup_job(filmanh::JobQuery query);
 // Same, plus per-layer usage from schichten.json
 JobInfo lookup_job_layers(filmanh::JobQuery query);
 
-// Slot label as shown in FilMaNH, e.g. "AMS 1 · Slot 3" (slot points into p.units)
+// Slot label as shown in FilMaNH, e.g. "AMS 1 · Slot 3", "Kopf 2" (slot points into p.units)
 std::string slot_label(const filmanh::Printer &p, const filmanh::Slot &slot);
+// Unit name as shown in FilMaNH ("AMS 1", "AMS HT 1", "Köpfe", "CFS 2" …); numbered: "AMS 1" instead of "AMS"
+std::string unit_name(const std::string &kind, int id, bool numbered);
+// External holder or input (no humidity, hidden while empty)
+bool external_unit(const filmanh::Unit &u);
 // old: previous facts; keeps the job name while it is briefly missing
 PrintFacts basic_facts(const filmanh::Snapshot &snap, const filmanh::Printer &p, const PrintFacts *old);
 // Material, planned usage and cost from the print file (single-color prints only)

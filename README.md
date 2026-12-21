@@ -1,7 +1,7 @@
 <h1 align="center">FilMaNH für OBS Studio</h1>
 
 <p align="center">
-  <b>Deine Bambu-Lab-Drucker live im Stream</b><br>
+  <b>Deine 3D-Drucker live im Stream</b><br>
   Druckerstatus, mitwachsendes 3D-Modell, Laufband, Einblendungen, YouTube-Chat im eigenen Design –<br>
   und ein Stream, der mit dem Druck von selbst startet und danach wieder endet.
 </p>
@@ -25,7 +25,7 @@
 
 Wer seine 3D-Drucke streamt, will den Zuschauern zeigen, was gerade passiert: welcher Druck läuft, wie weit er ist,
 wann er fertig wird, welches Filament drin ist. [FilMaNH](https://github.com/NikolausH76/FilMaNH), der
-Filament-Manager für Bambu-Lab-Drucker, weiß das alles schon. Dieses Plugin holt es live in OBS – ohne dass du etwas
+Filament-Manager für Bambu-Lab-Drucker und den Snapmaker U1, weiß das alles schon. Dieses Plugin holt es live in OBS – ohne dass du etwas
 eintippen oder nachpflegen musst.
 
 Das Plugin koppelt sich mit FilMaNH wie die Handy-App und liest nur. Am Drucker und an FilMaNH wird nichts verändert.
@@ -150,7 +150,9 @@ Plugin-Ordner löschen.
 2. In FilMaNH *Einstellungen › Handy › QR-Code zeigen* öffnen und in den Eigenschaften der Quelle auf **Koppeln**
    klicken. Das Plugin liest den QR-Code selbst aus dem Fenster von FilMaNH (OBS braucht dafür die Berechtigung
    *Bildschirm- & Systemaudioaufnahme*). Läuft FilMaNH auf einem anderen Rechner: ein Bild des QR-Codes in die
-   Zwischenablage legen und **Koppeln** klicken.
+   Zwischenablage legen und **Koppeln** klicken. Ist eine
+   [FilMaNH Station](https://github.com/NikolausH76/FilMaNH-Station) Hauptgerät, zeigt FilMaNH dort den QR-Code der
+   Station, und das Plugin koppelt sich mit ihr. Wird die Station erst später Hauptgerät, einmal neu koppeln.
 3. Die übrigen Quellen hinzufügen: **FilMaNH 3D-Modell**, **FilMaNH Laufband**, **FilMaNH Ereignisse**,
    **FilMaNH Chat**, **FilMaNH Werbung**, **FilMaNH Musik**. Alles weitere stellst du in den Eigenschaften der Quellen
    ein.

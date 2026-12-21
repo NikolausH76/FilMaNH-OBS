@@ -23,7 +23,7 @@ struct Slot {
 
 struct Unit {
 	int ams_id = 0;
-	std::string kind; // ams, ams_lite, ams_2_pro, ams_ht, external; empty = unknown
+	std::string kind; // as in FilMaNH: ams, ams_lite, ams_2_pro, ams_ht, ams_3h, u1, heads, cfs, ace, mmu, external …; empty = unknown
 	std::optional<double> humidity_pct;
 	std::optional<double> temp_c;
 	std::vector<Slot> slots;
@@ -82,7 +82,7 @@ struct Alert {
 struct Printer {
 	std::string serial, name, model;
 	bool connected = false;
-	bool two_nozzles = false; // H2D/H2C: two external holders (left 254, right 255)
+	bool two_nozzles = false; // H2D/H2C: two external holders (left 254, right 255); H3C/P3C: inputs 247–255
 	std::string state; // printer gcode_state: RUNNING, PAUSE, PREPARE, FINISH, FAILED, IDLE …
 	std::optional<int> percent, remaining_min, layer, total_layers;
 	// Current temperatures (°C) of the active nozzle and the bed

@@ -30,6 +30,10 @@ struct JobFile {
 // FILMANH_DATA_DIR replaces FilMaNH's data folder (tests)
 std::string filmanh_jobs_dir();
 
+// FilMaNH on this Mac only shows a FilMaNH Station that is the main device (FilMaNH 1.4+): the station's name. The
+// plugin then has to pair with the station (in FilMaNH, "Show QR code" shows the station's code).
+std::optional<std::string> filmanh_display_of();
+
 // With a known job id: FilMaNH's folder on this Mac, otherwise a local copy fetched from FilMaNH 1.2.7+ over the API.
 std::optional<JobFile> find_job_file(const JobQuery &query);
 

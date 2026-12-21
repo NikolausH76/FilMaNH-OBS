@@ -333,25 +333,17 @@ std::optional<int64_t> spool_price(const filmanh::Snapshot &snap, const filmanh:
 	return price;
 }
 
-std::string unit_label(const filmanh::Unit &u)
-{
-	if (u.kind == "ams_ht" || (u.ams_id >= 128 && u.ams_id < 254))
-		return fill(T("Ticker.Unit.Ht"), {{"n", std::to_string(u.ams_id >= 128 ? u.ams_id - 127 : u.ams_id + 1)}});
-	if (u.kind == "ams_lite")
-		return T("Ticker.Unit.Lite");
-	return fill(T("Ticker.Unit.Ams"), {{"n", std::to_string(u.ams_id + 1)}});
-}
-
 // Amount as configured in FilMaNH (gross or net)
 int64_t shown(const filmanh::Snapshot &snap, const filmanh::Amounts &a, bool total)
 {
 	return total ? (snap.show_gross ? a.total_gross : a.total_net) : (snap.show_gross ? a.so_far_gross : a.so_far_net);
 }
 
-// Cost so far and expected (FilMaNH 1.2.7+). A missing price is shown as "+ ?", like in FilMaNH.
+// Cost so far and expected (FilMaNH 1.2.7+). A missing price is shown as "+ ?", like in FilMaNH – also while the
+// print file is not analyzed yet (then only energy and machine time are known).
 std::vector<Part> cost_parts(const filmanh::Snapshot &snap, const filmanh::PrintInfo &pr)
 {
-	const std::string open = pr.material_incomplete ? " + ?" : "";
+	const std::string open = pr.material_incomplete || !pr.analyzed ? " + ?" : "";
 	std::string currency;
 	bool one_currency = true;
 	int64_t so_far = 0, total = 0;
@@ -506,11 +498,11 @@ std::vector<Item> build_items(Ticker *t, const filmanh::Snapshot &snap, const fi
 
 	if (st.show_humidity)
 		for (const auto &u : p.units) {
-			if (u.kind == "external" || u.ams_id >= 254 || !u.humidity_pct || !std::isfinite(*u.humidity_pct))
+			if (external_unit(u) || !u.humidity_pct || !std::isfinite(*u.humidity_pct))
 				continue;
 			add(items, "ams-" + std::to_string(u.ams_id),
 			    parts_of(T("Ticker.Humidity"),
-				     {{"unit", unit_label(u)},
+				     {{"unit", unit_name(u.kind, u.ams_id, true)},
 				      {"humidity", std::to_string(std::lround(std::clamp(*u.humidity_pct, 0.0, 100.0))) + " %"},
 				      {"temp", temperature_text(u.temp_c)}}));
 		}
@@ -608,7 +600,7 @@ std::vector<Item> sample_items()
 					     {"material", format_money(585, "EUR")}, {"energy", format_money(85, "EUR")},
 					     {"machine", format_money(20, "EUR")}}));
 	add(items, "ams-0",
-	    parts_of(T("Ticker.Humidity"), {{"unit", fill(T("Ticker.Unit.Ams"), {{"n", "1"}})}, {"humidity", "18 %"},
+	    parts_of(T("Ticker.Humidity"), {{"unit", unit_name("ams", 0, true)}, {"humidity", "18 %"},
 					    {"temp", temperature_text(27.0)}}));
 	add(items, "short-1",
 	    parts_of(T("Ticker.Short"), {{"name", T("Ticker.Sample.ColorB")}, {"missing", format_grams(35)}}, b), "warnung");

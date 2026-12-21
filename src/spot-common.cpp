@@ -181,6 +181,7 @@ std::vector<std::string> fill_facts_parts(const std::string &tpl, const PrintFac
 		{"rest", f.remaining},    {"remaining", f.remaining},
 		{"gramm", f.grams},       {"grams", f.grams},
 		{"kosten", f.cost},       {"cost", f.cost},
+		{"gesamtkosten", f.total_cost}, {"total_cost", f.total_cost},
 		{"duese", f.nozzle},      {"nozzle", f.nozzle},
 		{"bett", f.bed},          {"bed", f.bed}};
 	std::map<std::string, std::string> all = values;
@@ -265,24 +266,89 @@ JobInfo lookup_job_layers(filmanh::JobQuery query)
 	}
 }
 
-// Label as shown in FilMaNH: "AMS 1 · Slot 3", "AMS HT 1" (single slot, ids from 128), "Extern",
-// on dual-nozzle printers "Extern links" (254) / "Extern rechts" (255)
+namespace {
+
+// External holder or input: 254/255, on nozzle-rack printers (H3C/P3C) also 247–253, one per nozzle
+bool external_id(int ams_id)
+{
+	return ams_id >= 247 && ams_id <= 255;
+}
+
+// Tool changer (Snapmaker U1, Klipper): every slot is a head
+bool head_kind(const std::string &k)
+{
+	return k == "u1" || k == "heads";
+}
+
+// Nozzle rack (Bambu H3C/P3C): AMS 3H/3P or external inputs below 254
+bool rack_printer(const filmanh::Printer &p)
+{
+	for (const auto &u : p.units)
+		if (u.kind == "ams_3h" || u.kind == "ams_3p" || (u.kind == "external" && u.ams_id >= 247 && u.ams_id < 254))
+			return true;
+	return p.model.find("H3C") != std::string::npos || p.model.find("P3C") != std::string::npos;
+}
+
+} // namespace
+
+// Name as in FilMaNH: AMS, AMS lite, AMS HT, heads, MMU, AFC, QIDI Box, CFS, ACE, Canvas, IFS
+std::string unit_name(const std::string &kind, int id, bool numbered)
+{
+	const std::string n = std::to_string(id + 1);
+	if (head_kind(kind))
+		return T("Unit.Heads");
+	if (kind == "mmu")
+		return "MMU";
+	if (kind == "afc")
+		return "AFC";
+	if (kind == "qidi_box")
+		return "QIDI Box " + n;
+	if (kind == "cfs")
+		return "CFS " + n;
+	if (kind == "ace")
+		return "ACE " + n;
+	if (kind == "canvas")
+		return id ? "Canvas " + n : "Canvas";
+	if (kind == "ifs")
+		return "IFS";
+	if (kind == "ams_ht" || id >= 128)
+		return "AMS HT " + std::to_string(id >= 128 ? id - 127 : id + 1);
+	if (kind == "ams_3h")
+		return "AMS 3H";
+	if (kind == "ams_3p")
+		return "AMS 3P";
+	if (kind == "ams_lite")
+		return "AMS lite";
+	return numbered ? "AMS " + n : "AMS";
+}
+
+bool external_unit(const filmanh::Unit &u)
+{
+	return u.kind == "external" || external_id(u.ams_id);
+}
+
+// Label as shown in FilMaNH: "AMS 1 · Slot 3", "AMS HT 1", "Kopf 2" (tool changer), "CFS 1 · B", "Extern",
+// on dual-nozzle printers "Extern links" (254) / "Extern rechts" (255), on nozzle racks "Extern 1" … "Extern 9"
 std::string slot_label(const filmanh::Printer &p, const filmanh::Slot &slot)
 {
 	for (const auto &u : p.units)
 		for (const auto &s : u.slots)
 			if (&s == &slot) {
-				if (u.kind == "external" || u.ams_id >= 254) {
+				const std::string n = std::to_string(slot.slot_id + 1);
+				if (external_unit(u)) {
+					if (rack_printer(p))
+						return fill(T("Spot.Slot.ExternalNumber"), {{"n", std::to_string(256 - u.ams_id)}});
 					if (p.two_nozzles)
 						return T(u.ams_id == 254 ? "Spot.Slot.ExternalLeft" : "Spot.Slot.ExternalRight");
 					return T("Spot.Slot.External");
 				}
 				if (u.ams_id >= 128)
-					return fill(T("Spot.Slot.Ht"), {{"n", std::to_string(u.ams_id - 127)}});
-				const std::string n = std::to_string(slot.slot_id + 1);
-				if (u.kind == "ams_lite")
-					return fill(T("Spot.Slot.AmsLite"), {{"slot", n}});
-				return fill(T("Spot.Slot.Ams"), {{"ams", std::to_string(u.ams_id + 1)}, {"slot", n}});
+					return "AMS HT " + std::to_string(u.ams_id - 127);
+				if (head_kind(u.kind))
+					return fill(T("Spot.Slot.Head"), {{"n", n}});
+				if (u.kind == "cfs" && slot.slot_id >= 0 && slot.slot_id < 26)
+					return "CFS " + std::to_string(u.ams_id + 1) + " \xC2\xB7 " + std::string(1, char('A' + slot.slot_id));
+				return fill(T("Spot.Slot.Unit"), {{"unit", unit_name(u.kind, u.ams_id, true)}, {"slot", n}});
 			}
 	return {};
 }
@@ -327,6 +393,9 @@ void describe_material(const filmanh::Snapshot &snap, const filmanh::Printer &p,
 				names.push_back(pf.material);
 		}
 		f.grams = format_grams(grams);
+		// Facts carried over (end card) must not keep an older amount
+		f.cost.clear();
+		f.total_cost.clear();
 		if (!names.empty()) {
 			f.material.clear();
 			for (size_t i = 0; i < names.size() && i < 3; i++)
@@ -334,9 +403,21 @@ void describe_material(const filmanh::Snapshot &snap, const filmanh::Printer &p,
 		}
 		if (pr->material && !pr->material_incomplete) {
 			const auto &a = *pr->material;
-			if (const int64_t v = snap.show_gross ? a.total_gross : a.total_net; v > 0)
+			if (const int64_t v = snap.show_gross ? a.total_gross : a.total_net; v > 0) {
 				f.cost = format_money(v, a.currency);
+				// Total only with the material complete and everything in one currency
+				int64_t total = 0;
+				bool one_currency = true;
+				for (const auto *x : {&pr->material, &pr->energy, &pr->machine})
+					if (*x) {
+						one_currency = one_currency && (*x)->currency == a.currency;
+						total += snap.show_gross ? (*x)->total_gross : (*x)->total_net;
+					}
+				if (one_currency)
+					f.total_cost = format_money(total, a.currency);
+			}
 		}
+		f.booked = pr->booked;
 		return;
 	}
 	const filmanh::Slot *slot = p.printing_slot();

@@ -43,9 +43,18 @@ bool obs_account_connected();
 // Strips Bambu Studio's "_plate_N" suffix and the file extension.
 std::string auto_live_job_name(std::string job);
 
+// Brand and model as FilMaNH reports them: "Bambu Lab H2C" → {"Bambu Lab", "H2C"}, "Snapmaker U1" →
+// {"Snapmaker", "U1"}; unknown brand: {"", full name}
+struct ModelName {
+	std::string brand, model;
+	std::string full() const { return brand.empty() ? model : brand + " " + model; }
+};
+ModelName split_model(const std::string &full);
+
 // lines: drop lines with a missing value (description); otherwise only trim trailing separators (title).
-std::string auto_live_fill(const std::string &tpl, const std::string &model, const std::string &printer,
-			   const std::string &job, const std::string &material, const std::string &remaining,
-			   bool lines = false);
+// Texts written for Bambu Lab ("Bambu Lab {modell}", "#BambuLab") follow the printer's brand.
+std::string auto_live_fill(const std::string &tpl, const std::string &brand, const std::string &model,
+			   const std::string &printer, const std::string &job, const std::string &material,
+			   const std::string &remaining, bool lines = false);
 
 } // namespace filmanh_obs

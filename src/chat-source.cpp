@@ -738,15 +738,13 @@ obs_properties_t *chat_properties(void *data)
 		obs_properties_add_text(live, "live_title", T("AutoLive.Title"), OBS_TEXT_DEFAULT);
 		// Title preview with the selected printer and its current print, or a sample name
 		{
-			std::string model = chosen ? chosen->model : "H2C";
-			if (model.rfind("Bambu Lab ", 0) == 0)
-				model.erase(0, 10);
-			const std::string name = chosen && !chosen->name.empty() ? chosen->name : model;
+			const ModelName m = split_model(chosen ? chosen->model : "Bambu Lab H2C");
+			const std::string name = chosen && !chosen->name.empty() ? chosen->name : m.model;
 			const std::string job = chosen && chosen->printing() && !chosen->job.empty()
 							? auto_live_job_name(chosen->job)
 							: T("AutoLive.SampleJob");
 			add_info(live, "live_title_sample",
-				 fill(T("AutoLive.TitleSample"), {{"title", auto_live_fill(ls.title, model, name, job, "", "")}}));
+				 fill(T("AutoLive.TitleSample"), {{"title", auto_live_fill(ls.title, m.brand, m.model, name, job, "", "")}}));
 		}
 		obs_properties_add_text(live, "live_description", T("AutoLive.Description"), OBS_TEXT_MULTILINE);
 		obs_properties_add_bool(live, "live_thumbnail", T("AutoLive.Thumbnail"));

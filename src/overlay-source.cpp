@@ -7,6 +7,7 @@
 #include "auto-stop.h"
 #include "clipboard-link.h"
 #include "filmanh-client.h"
+#include "job-files.h"
 #include "overlay-render.h"
 #include "overlay-source.h"
 #include "pairing-task.h"
@@ -223,7 +224,11 @@ obs_properties_t *overlay_properties(void *data)
 						 {"count", std::to_string(snap ? snap->printers.size() : 0)}});
 		break;
 	case Link::Unreachable:
-		text = fill(T("Status.Unreachable"), {{"computer", status.computer}, {"detail", status.detail}});
+		// FilMaNH on this Mac only shows a station now: pair with the station instead
+		if (const auto station = filmanh::filmanh_display_of(); station && *station != status.computer)
+			text = fill(T("Status.Display"), {{"computer", status.computer}, {"station", *station}});
+		else
+			text = fill(T("Status.Unreachable"), {{"computer", status.computer}, {"detail", status.detail}});
 		type = OBS_TEXT_INFO_WARNING;
 		break;
 	case Link::Revoked:

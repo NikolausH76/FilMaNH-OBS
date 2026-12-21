@@ -400,7 +400,7 @@ std::optional<Event> sample_event(Events *e, const filmanh::Snapshot *snap, cons
 		ev.facts.printer = "Bambu Lab";
 		ev.facts.material = "PLA";
 		ev.facts.color_name = T("Events.Sample.Color");
-		ev.facts.slot = fill(T("Spot.Slot.Ams"), {{"ams", "A"}, {"slot", "3"}});
+		ev.facts.slot = fill(T("Spot.Slot.Unit"), {{"unit", "AMS 1"}, {"slot", "3"}});
 		ev.facts.remaining = "120 g";
 		ev.facts.percent = 50;
 		ev.facts.remaining_min = 47;

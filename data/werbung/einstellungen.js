@@ -38,7 +38,7 @@ window.FILMANH_WERBUNG = {
 
 	karte: {
 		titel: "Jetzt kostenlos laden",
-		text: "Filament-Manager für Bambu-Lab-Drucker",
+		text: "Filament-Manager für Bambu Lab und Snapmaker U1",
 		zeile: "Mac · Windows · iPhone · Android",
 	},
 };

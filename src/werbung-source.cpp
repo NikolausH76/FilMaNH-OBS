@@ -43,6 +43,7 @@ constexpr double kScanSeconds = 30;                         // rescan for the pr
 constexpr double kAnimationSeconds = 3.0; // fade in/out on top of the display time (animations take up to 2.4 s)
 constexpr int64_t kFinishGapMs = 3 * 60 * 1000; // not seen for longer: "finished" is no longer a fresh print end
 constexpr double kEndCardWaitSeconds = 90; // the end card may wait this long for a free slot
+constexpr double kBookingWaitSeconds = 15; // after the print ends, wait this long for FilMaNH's booking (the scene switch follows after 30 s)
 constexpr const char *kSymbols[kFeatures] = {"scan", "waage", "euro", "ams", "handy", "lokal"};
 constexpr const char *kPositions[] = {"unten-rechts", "unten-mitte", "unten-links",
 				      "oben-rechts",  "oben-mitte",  "oben-links"};
@@ -106,6 +107,13 @@ struct Ads {
 	int next_feature = 0;
 	std::optional<double> end_card_wait; // seconds the end card has been waiting
 	PrintFacts end_facts;
+	// Print just ended: the end card waits for FilMaNH's booking (booked usage and cost instead of the plan)
+	struct EndPending {
+		std::string serial;
+		PrintFacts facts; // last live facts
+		double waited = 0;
+	};
+	std::optional<EndPending> end_pending;
 	std::string recent; // last printer that was printing (for "automatic" after the print ends)
 	std::string seen_serial, seen_state, seen_job;
 	std::optional<int64_t> print_start_ms;
@@ -195,19 +203,35 @@ std::string track_print(Ads *a, const filmanh::Snapshot *snap, const filmanh::Pr
 			continue;
 		Seen &seen = a->seen_states[pr.serial];
 		const bool was = printing_state(seen.state) && snap->received_ms - seen.at_ms <= kFinishGapMs;
-		if (was && pr.state == "FINISH" && finished.empty()) {
-			finished = pr.serial;
+		if (was && pr.state == "FINISH" && !a->end_pending) {
 			const auto it = a->facts_by_serial.find(pr.serial);
-			a->end_facts = it != a->facts_by_serial.end() ? it->second : basic_facts(*snap, pr, nullptr);
+			PrintFacts f = it != a->facts_by_serial.end() ? it->second : basic_facts(*snap, pr, nullptr);
 			// At the end show 100 %, not "99 %, 1 min left"
-			a->end_facts.percent = 100;
-			a->end_facts.remaining_min = 0;
-			a->end_facts.preparing = false;
-			if (a->end_facts.total_layers)
-				a->end_facts.layer = a->end_facts.total_layers;
+			f.percent = 100;
+			f.remaining_min = 0;
+			f.preparing = false;
+			if (f.total_layers)
+				f.layer = f.total_layers;
+			a->end_pending = Ads::EndPending{pr.serial, std::move(f), 0};
 		}
 		seen.state = pr.state;
 		seen.at_ms = snap->received_ms;
+	}
+	if (a->end_pending) {
+		a->end_pending->waited += seconds;
+		const filmanh::Printer *pr = snap->find(a->end_pending->serial);
+		const filmanh::PrintInfo *info = pr ? pr->current_print() : nullptr;
+		const bool done = info && !info->running();
+		if ((done && info->booked) || !pr || a->end_pending->waited >= kBookingWaitSeconds) {
+			finished = a->end_pending->serial;
+			a->end_facts = std::move(a->end_pending->facts);
+			a->end_pending.reset();
+			// Usage and cost as FilMaNH has them now: booked, or at least printed instead of planned
+			if (done && info->analyzed && !info->filaments.empty()) {
+				static const JobInfo none;
+				describe_material(*snap, *pr, none, a->end_facts);
+			}
+		}
 	}
 
 	// Recompute only on a new snapshot (macOS number formatting is too costly 30 times per second)
@@ -298,7 +322,10 @@ std::string payload(Kind kind, const Settings &st, const PrintFacts &facts, int 
 		o.raw("ende", Json().str("titel", title)
 				      .list("zeilen", fill_facts_parts(st.end_text, facts))
 				      .str("text", fill_facts(st.end_text, facts))
-				      .str("zeile", fill_facts(st.end_line, facts))
+				      // The default line says "booked": only once FilMaNH has booked the print
+				      .str("zeile", !facts.booked && st.end_line == T("Ads.Default.EndLine")
+							    ? std::string()
+							    : fill_facts(st.end_line, facts))
 				      .done());
 	}
 	return o.done();

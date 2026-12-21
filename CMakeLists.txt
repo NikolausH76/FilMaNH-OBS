@@ -18,7 +18,7 @@ if(NOT CMAKE_OSX_ARCHITECTURES)
 endif()
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Mindestversion von OBS 33")
 
-project(filmanh-obs VERSION 0.9.0 LANGUAGES C CXX OBJC OBJCXX)
+project(filmanh-obs VERSION 0.9.1 LANGUAGES C CXX OBJC OBJCXX)
 
 if(NOT APPLE)
   message(FATAL_ERROR "Diese Fassung des Plugins gibt es nur für macOS.")

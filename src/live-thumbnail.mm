@@ -81,10 +81,7 @@ Facts gather(const std::string &serial)
 		return f;
 	const filmanh::PrintInfo *pr = p->current_print();
 	f.name = auto_live_job_name(!p->job.empty() || !pr ? p->job : pr->name);
-	std::string model = p->model;
-	if (model.rfind("Bambu Lab ", 0) == 0)
-		model.erase(0, 10);
-	if (!model.empty())
+	if (const std::string model = split_model(p->model).full(); !model.empty())
 		f.printer = fill(T("AutoLive.Thumb.Printer"), {{"modell", model}});
 
 	// Whole print time: the remaining time scaled by the progress (both the same right after the start)
@@ -110,7 +107,7 @@ Facts gather(const std::string &serial)
 			}
 		if (one_currency && !currency.empty() && total > 0)
 			f.cards.push_back({kCoin, T("AutoLive.Thumb.Cost"),
-					   fill(T(pr->material_incomplete ? "AutoLive.Thumb.CostAtLeast"
+					   fill(T(pr->material_incomplete || !pr->analyzed ? "AutoLive.Thumb.CostAtLeast"
 									  : "AutoLive.Thumb.CostAbout"),
 						{{"betrag", format_money(total, currency)}})});
 	}
