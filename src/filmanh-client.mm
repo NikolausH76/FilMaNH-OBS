@@ -110,6 +110,37 @@ static NSString *FMSha256Hex(NSData *data)
 
 @end
 
+// Streaming response (camera): hands each piece on as it arrives
+@interface FMStreamDelegate : FMPinDelegate <NSURLSessionDataDelegate>
+@property(nonatomic, copy) BOOL (^onResponse)(NSHTTPURLResponse *response);
+@property(nonatomic, copy) BOOL (^onData)(NSData *data);
+@property(nonatomic, copy) void (^onDone)(NSError *error);
+@end
+
+@implementation FMStreamDelegate
+
+- (void)URLSession:(NSURLSession *)session
+		  dataTask:(NSURLSessionDataTask *)dataTask
+	didReceiveResponse:(NSURLResponse *)response
+	 completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler
+{
+	NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
+	completionHandler(http && self.onResponse(http) ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data
+{
+	if (!self.onData(data))
+		[dataTask cancel];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error
+{
+	self.onDone(error);
+}
+
+@end
+
 namespace filmanh {
 namespace {
 
@@ -304,10 +335,10 @@ void delete_pairing(const std::string &file)
 		SecItemDelete((__bridge CFDictionaryRef)keychain_query());
 }
 
-NSURLSession *make_session(FMPinDelegate *pin, double resource_timeout = 15)
+NSURLSession *make_session(FMPinDelegate *pin, double resource_timeout = 15, double request_timeout = 5)
 {
 	NSURLSessionConfiguration *cfg = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-	cfg.timeoutIntervalForRequest = 5;
+	cfg.timeoutIntervalForRequest = request_timeout;
 	cfg.timeoutIntervalForResource = resource_timeout;
 	cfg.HTTPMaximumConnectionsPerHost = 2;
 	cfg.URLCache = nil;
@@ -332,14 +363,13 @@ struct Response {
 // Called before the task starts (false = do not start) and again when it ends, so that stop() can cancel it
 using TaskTracker = std::function<bool(NSURLSessionDataTask *, bool started)>;
 
-Response perform(NSURLSession *session, FMPinDelegate *pin, const std::string &host, int port, NSString *method,
-		 NSString *path, NSData *body, const std::string &token, const std::string &language, double timeout,
-		 const TaskTracker &track = {})
+// A request to exactly this host of the home network; nil with the reason in `error`
+NSMutableURLRequest *api_request(const std::string &host, int port, NSString *method, NSString *path,
+				 const std::string &token, const std::string &language, double timeout, std::string &error)
 {
-	Response r;
 	if (!home_network_host(host)) {
-		r.error = "Adresse nicht im Heimnetz";
-		return r;
+		error = "Adresse nicht im Heimnetz";
+		return nil;
 	}
 	NSString *h = ns(host);
 	NSString *authority = h;
@@ -349,8 +379,8 @@ Response perform(NSURLSession *session, FMPinDelegate *pin, const std::string &h
 	NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://%@:%d%@", authority, port, path]];
 	// The URL must point to exactly this host (no user info, no other host)
 	if (!url || url.user || url.password || ![comparable_host(url.host) isEqualToString:comparable_host(h)]) {
-		r.error = "ungültige Adresse";
-		return r;
+		error = "ungültige Adresse";
+		return nil;
 	}
 	NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
 							   cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
@@ -361,6 +391,18 @@ Response perform(NSURLSession *session, FMPinDelegate *pin, const std::string &h
 		[req setValue:ns(language) forHTTPHeaderField:@"Accept-Language"];
 	if (!token.empty())
 		[req setValue:[@"Bearer " stringByAppendingString:ns(token)] forHTTPHeaderField:@"Authorization"];
+	return req;
+}
+
+Response perform(NSURLSession *session, FMPinDelegate *pin, const std::string &host, int port, NSString *method,
+		 NSString *path, NSData *body, const std::string &token, const std::string &language, double timeout,
+		 const TaskTracker &track = {})
+{
+	Response r;
+	NSMutableURLRequest *req = api_request(host, port, method, path, token, language, timeout, r.error);
+	if (!req)
+		return r;
+	NSString *h = ns(host);
 	if (body) {
 		req.HTTPBody = body;
 		[req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
@@ -874,6 +916,128 @@ std::optional<std::vector<uint8_t>> Client::fetch_print_file(int64_t job_id, con
 		[session invalidateAndCancel];
 	}
 	return out;
+}
+
+namespace {
+constexpr const char *kCameraBoundary = "filmanhobs";
+}
+
+CameraResult Client::stream_camera(const std::string &serial, const std::function<bool(const std::string &)> &on_start,
+				   const std::function<bool(const uint8_t *, size_t)> &on_data,
+				   const std::atomic<bool> &cancel)
+{
+	for (char c : serial)
+		if (!isalnum((unsigned char)c) && c != '-' && c != '_')
+			return CameraResult::Unavailable;
+	if (serial.empty() || serial.size() > 64)
+		return CameraResult::Unavailable;
+	std::optional<Pairing> p;
+	std::string preferred, language;
+	{
+		std::lock_guard<std::mutex> lock(impl->mutex);
+		if (impl->stopping)
+			return CameraResult::Unavailable;
+		p = impl->pairing;
+		preferred = impl->last_host;
+		language = impl->language;
+	}
+	if (!p)
+		return CameraResult::Unavailable;
+	CameraResult result = CameraResult::Unavailable;
+	@autoreleasepool {
+		NSString *path = [NSString stringWithFormat:@"/v1/station/camera/%s", serial.c_str()];
+		for (const auto &host : impl->hosts_for(*p, preferred)) {
+			if (cancel.load() || impl->is_stopping())
+				break;
+			std::string error;
+			// FilMaNH answers once the first picture is there (up to ~15 s)
+			NSMutableURLRequest *req = api_request(host, p->port, @"GET", path, p->token, language, 25, error);
+			if (!req)
+				continue;
+			[req setValue:@"*/*" forHTTPHeaderField:@"Accept"];
+			FMStreamDelegate *d = [[FMStreamDelegate alloc] initWithFingerprint:ns(p->fingerprint)];
+			__block long status = 0;
+			__block bool started = false;
+			// JPEG frames: macOS splits multipart/x-mixed-replace itself (one response per frame, without the
+			// boundaries), so each frame is put back into a multipart stream of our own, with its length
+			struct Frames {
+				bool multipart = false;
+				std::vector<uint8_t> part;
+				std::string part_type = "image/jpeg";
+			};
+			auto frames = std::make_shared<Frames>();
+			auto flush = [frames, &on_data]() {
+				Frames &f = *frames;
+				if (f.part.empty())
+					return true;
+				// One call per frame (the relay paces whole frames)
+				const std::string head = "--" + std::string(kCameraBoundary) + "\r\nContent-Type: " + f.part_type +
+							 "\r\nContent-Length: " + std::to_string(f.part.size()) + "\r\n\r\n";
+				f.part.insert(f.part.begin(), head.begin(), head.end());
+				f.part.push_back('\r');
+				f.part.push_back('\n');
+				const bool ok = on_data(f.part.data(), f.part.size());
+				f.part.clear();
+				return ok;
+			};
+			dispatch_semaphore_t done = dispatch_semaphore_create(0);
+			d.onResponse = ^BOOL(NSHTTPURLResponse *r) {
+				if (started) { // next frame of a multipart stream
+					if (!frames->multipart || !flush())
+						return NO;
+					frames->part_type = std_string(r.MIMEType ?: @"image/jpeg");
+					return !cancel.load();
+				}
+				status = r.statusCode;
+				if (status != 200)
+					return NO;
+				const std::string type = std_string(r.MIMEType ?: @"");
+				frames->multipart = type == "multipart/x-mixed-replace";
+				started = on_start(frames->multipart ? "multipart/x-mixed-replace; boundary=" +
+									      std::string(kCameraBoundary)
+								     : type);
+				return started;
+			};
+			d.onData = ^BOOL(NSData *data) {
+				if (cancel.load())
+					return NO;
+				const auto *b = static_cast<const uint8_t *>(data.bytes);
+				if (!frames->multipart)
+					return on_data(b, data.length);
+				Frames &f = *frames;
+				f.part.insert(f.part.end(), b, b + data.length);
+				if (f.part.size() > 16 * 1024 * 1024)
+					return NO;
+				// A JPEG ends with FF D9: pass the frame on at once instead of waiting for the next one
+				const size_t n = f.part.size();
+				return n >= 2 && f.part[n - 2] == 0xFF && f.part[n - 1] == 0xD9 ? flush() : YES;
+			};
+			d.onDone = ^(NSError *) {
+				if (frames->multipart && !cancel.load())
+					flush();
+				dispatch_semaphore_signal(done);
+			};
+			// No overall limit: the picture runs as long as someone watches
+			NSURLSession *session = make_session(d, 7 * 24 * 3600.0, 25);
+			NSURLSessionDataTask *task = [session dataTaskWithRequest:req];
+			const TaskTracker track = impl->tracker();
+			if (!track(task, true)) {
+				[session invalidateAndCancel];
+				break;
+			}
+			[task resume];
+			while (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC)))
+				if (cancel.load())
+					[task cancel];
+			track(task, false);
+			[session invalidateAndCancel];
+			if (status == 0 && !started)
+				continue; // not reached: next address
+			result = started ? CameraResult::Ended : CameraResult::Unavailable;
+			break;
+		}
+	}
+	return result;
 }
 
 void Client::poke()

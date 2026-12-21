@@ -5,7 +5,9 @@
 
 #include "ereignis-source.h"
 #include "filmanh-client.h"
+#include "settings-store.h"
 #include "source-common.h"
+#include "source-props.h"
 #include "spot-common.h"
 #include "youtube-client.h"
 
@@ -434,7 +436,7 @@ std::string one_of(const char *value, const char *const *list, size_t count)
 }
 
 
-void ev_update(void *data, obs_data_t *s)
+void ev_apply(void *data, obs_data_t *s)
 {
 	auto *e = static_cast<Events *>(data);
 	Settings st;
@@ -456,6 +458,13 @@ void ev_update(void *data, obs_data_t *s)
 	e->settings_changed = true;
 }
 
+void ev_update(void *data, obs_data_t *own)
+{
+	obs_data_t *s = settings::compose(kSourceId, own);
+	ev_apply(data, s);
+	obs_data_release(s);
+}
+
 void ev_defaults(obs_data_t *s)
 {
 	for (int i = 0; i < TypeCount; i++) {
@@ -464,7 +473,7 @@ void ev_defaults(obs_data_t *s)
 		obs_data_set_default_string(s, (k + "_title").c_str(), T(type_label(i, ".Title").c_str()));
 		obs_data_set_default_string(s, (k + "_line").c_str(), T(type_label(i, ".Line").c_str()));
 	}
-	obs_data_set_default_string(s, "printer", "");
+	obs_data_set_default_string(s, "printer", "@");
 	obs_data_set_default_string(s, "position", kPositions[0]);
 	obs_data_set_default_int(s, "duration_s", 6);
 	obs_data_set_default_int(s, "scale", 100);
@@ -479,7 +488,8 @@ bool sample_clicked(obs_properties_t *, obs_property_t *, void *data)
 	return false;
 }
 
-obs_properties_t *ev_properties(void *data)
+// Settings in the FilMaNH window
+obs_properties_t *ev_settings(void *data)
 {
 	auto *e = static_cast<Events *>(data);
 	const auto snap = Client::shared().snapshot();
@@ -501,7 +511,6 @@ obs_properties_t *ev_properties(void *data)
 		obs_property_text_set_info_word_wrap(p, true);
 	}
 	obs_properties_add_button2(general, "sample", T("Events.Sample"), sample_clicked, e);
-	add_printer_list(general, snap.get(), serial);
 	obs_properties_add_bool(general, "only_live", T("Ads.OnlyLive"));
 	p = obs_properties_add_int_slider(general, "duration_s", T("Ads.Duration"), 3, 30, 1);
 	obs_property_int_set_suffix(p, " s");
@@ -510,7 +519,6 @@ obs_properties_t *ev_properties(void *data)
 		obs_property_list_add_string(p, T(("Ads.Pos." + std::string(pos)).c_str()), pos);
 	p = obs_properties_add_int_slider(general, "scale", T("Ads.Scale"), 50, 150, 5);
 	obs_property_int_set_suffix(p, " %");
-	obs_properties_add_color(general, "accent", T("Look.Accent"));
 	p = obs_properties_add_int_slider(general, "color_gap_min", T("Events.ColorGap"), 0, 30, 1);
 	obs_property_int_set_suffix(p, " min");
 	p = obs_properties_add_text(general, "ev_help", T("Events.Help"), OBS_TEXT_INFO);
@@ -525,6 +533,11 @@ obs_properties_t *ev_properties(void *data)
 		obs_properties_add_group(props, k.c_str(), T(type_label(i, "").c_str()), OBS_GROUP_CHECKABLE, g);
 	}
 	return props;
+}
+
+obs_properties_t *ev_properties(void *data)
+{
+	return source_properties(static_cast<Events *>(data)->source, settings::kEvents);
 }
 
 void ev_tick(void *data, float seconds)
@@ -616,6 +629,7 @@ void ev_destroy(void *data)
 
 void register_ereignis_source()
 {
+	settings::register_kind({kSourceId, settings::kEvents, ev_defaults, ev_settings});
 	obs_source_info info = {};
 	info.id = kSourceId;
 	info.type = OBS_SOURCE_TYPE_INPUT;

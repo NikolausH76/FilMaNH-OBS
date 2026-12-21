@@ -5,7 +5,9 @@
 
 #include "filmanh-client.h"
 #include "laufband-source.h"
+#include "settings-store.h"
 #include "source-common.h"
+#include "source-props.h"
 #include "spot-common.h"
 #include "werbung-format.h"
 
@@ -728,7 +730,7 @@ void ticker_tick(void *data, float seconds)
 	t->page.send("filmanhLaufband", json);
 }
 
-void ticker_update(void *data, obs_data_t *s)
+void ticker_apply(void *data, obs_data_t *s)
 {
 	auto *t = static_cast<Ticker *>(data);
 	Settings st;
@@ -753,6 +755,13 @@ void ticker_update(void *data, obs_data_t *s)
 	t->settings_changed = true;
 }
 
+void ticker_update(void *data, obs_data_t *own)
+{
+	obs_data_t *s = settings::compose(kSourceId, own);
+	ticker_apply(data, s);
+	obs_data_release(s);
+}
+
 void ticker_defaults(obs_data_t *s)
 {
 	obs_data_set_default_int(s, "width", 1920);
@@ -765,7 +774,7 @@ void ticker_defaults(obs_data_t *s)
 	for (const char *k : {"show_progress", "show_temps", "show_colors", "show_change", "show_cost", "show_humidity",
 			      "show_warnings", "show_model"})
 		obs_data_set_default_bool(s, k, true);
-	obs_data_set_default_string(s, "printer", "");
+	obs_data_set_default_string(s, "printer", "@");
 }
 
 bool sample_clicked(obs_properties_t *, obs_property_t *, void *data)
@@ -774,7 +783,8 @@ bool sample_clicked(obs_properties_t *, obs_property_t *, void *data)
 	return false;
 }
 
-obs_properties_t *ticker_properties(void *data)
+// Settings in the FilMaNH window
+obs_properties_t *ticker_settings(void *data)
 {
 	auto *t = static_cast<Ticker *>(data);
 	const auto snap = Client::shared().snapshot();
@@ -787,7 +797,6 @@ obs_properties_t *ticker_properties(void *data)
 	obs_property_t *p;
 
 	obs_properties_t *show = obs_properties_create();
-	add_printer_list(show, snap.get(), serial);
 	obs_properties_add_bool(show, "show_progress", T("Ticker.Show.Progress"));
 	obs_properties_add_bool(show, "show_temps", T("Ticker.Show.Temps"));
 	obs_properties_add_bool(show, "show_colors", T("Ticker.Show.Colors"));
@@ -811,9 +820,13 @@ obs_properties_t *ticker_properties(void *data)
 	obs_properties_add_bool(look, "brand", T("Ticker.Brand"));
 	p = obs_properties_add_int_slider(look, "opacity", T("Look.Opacity"), 0, 100, 1);
 	obs_property_int_set_suffix(p, " %");
-	obs_properties_add_color(look, "accent", T("Look.Accent"));
 	obs_properties_add_group(props, "group_ticker_look", T("Group.Look"), OBS_GROUP_NORMAL, look);
 	return props;
+}
+
+obs_properties_t *ticker_properties(void *data)
+{
+	return source_properties(static_cast<Ticker *>(data)->source, settings::kTicker);
 }
 
 void *ticker_create(obs_data_t *settings, obs_source_t *source)
@@ -839,6 +852,7 @@ void ticker_destroy(void *data)
 
 void register_laufband_source()
 {
+	settings::register_kind({kSourceId, settings::kTicker, ticker_defaults, ticker_settings});
 	obs_source_info info = {};
 	info.id = kSourceId;
 	info.type = OBS_SOURCE_TYPE_INPUT;

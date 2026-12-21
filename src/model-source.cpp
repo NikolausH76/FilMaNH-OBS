@@ -11,7 +11,9 @@
 #include "filmanh-client.h"
 #include "job-files.h"
 #include "model-source.h"
+#include "settings-store.h"
 #include "source-common.h"
+#include "source-props.h"
 #include "toolpath.h"
 
 #include <algorithm>
@@ -439,7 +441,7 @@ void reset_print(Model *m, std::optional<int64_t> start_ms)
 	m->request_now = true;
 }
 
-void model_update(void *data, obs_data_t *s)
+void model_apply(void *data, obs_data_t *s)
 {
 	auto *m = static_cast<Model *>(data);
 	std::lock_guard<std::mutex> lock(m->mutex);
@@ -460,9 +462,16 @@ void model_update(void *data, obs_data_t *s)
 	m->settings_changed = true;
 }
 
+void model_update(void *data, obs_data_t *own)
+{
+	obs_data_t *s = settings::compose(kSourceId, own);
+	model_apply(data, s);
+	obs_data_release(s);
+}
+
 void model_defaults(obs_data_t *s)
 {
-	obs_data_set_default_string(s, "printer", "");
+	obs_data_set_default_string(s, "printer", "@");
 	obs_data_set_default_bool(s, "only_printing", true);
 	obs_data_set_default_int(s, "width", 600);
 	obs_data_set_default_int(s, "height", 600);
@@ -475,7 +484,8 @@ void model_defaults(obs_data_t *s)
 	obs_data_set_default_bool(s, "smooth", true);
 }
 
-obs_properties_t *model_properties(void *data)
+// Settings in the FilMaNH window
+obs_properties_t *model_settings(void *data)
 {
 	auto *m = static_cast<Model *>(data);
 	Client::shared().poke();
@@ -502,7 +512,6 @@ obs_properties_t *model_properties(void *data)
 	}
 
 	obs_properties_t *printer = obs_properties_create();
-	add_printer_list(printer, snap.get(), serial);
 	obs_properties_add_bool(printer, "only_printing", T("Model.OnlyWhilePrinting"));
 	obs_properties_add_group(props, "group_printer", T("Group.Printer"), OBS_GROUP_NORMAL, printer);
 
@@ -523,6 +532,11 @@ obs_properties_t *model_properties(void *data)
 	obs_properties_add_bool(view, "smooth", T("Model.Smooth"));
 	obs_properties_add_group(props, "group_view", T("Group.View"), OBS_GROUP_NORMAL, view);
 	return props;
+}
+
+obs_properties_t *model_properties(void *data)
+{
+	return source_properties(static_cast<Model *>(data)->source, settings::kModel);
 }
 
 void apply_prepared(Model *m, Prepared r)
@@ -928,6 +942,7 @@ bool model_print(obs_source_t *source, std::shared_ptr<const filmanh::Toolpath> 
 
 void register_model_source()
 {
+	settings::register_kind({kSourceId, settings::kModel, model_defaults, model_settings});
 	obs_source_info info = {};
 	info.id = kSourceId;
 	info.type = OBS_SOURCE_TYPE_INPUT;

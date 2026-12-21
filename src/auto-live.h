@@ -8,7 +8,7 @@ namespace filmanh_obs {
 
 struct AutoLiveSettings {
 	bool enabled = false;
-	std::string serial;   // required
+	std::string serial;   // empty = automatic (the printing printer)
 	int min_minutes = 10; // only if at least this much print time remains
 	std::string privacy = "public";
 	std::string title, description; // templates with {modell}, {drucker}, {auftrag}, {material}, {restzeit}

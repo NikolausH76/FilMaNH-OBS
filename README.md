@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>Deine 3D-Drucker live im Stream</b><br>
-  Druckerstatus, mitwachsendes 3D-Modell, Laufband, Einblendungen, YouTube-Chat im eigenen Design –<br>
+  Kamera, Druckerstatus, mitwachsendes 3D-Modell, Laufband, Einblendungen, YouTube-Chat im eigenen Design –<br>
   und ein Stream, der mit dem Druck von selbst startet und danach wieder endet.
 </p>
 
@@ -31,7 +31,21 @@ eintippen oder nachpflegen musst.
 Das Plugin koppelt sich mit FilMaNH wie die Handy-App und liest nur. Am Drucker und an FilMaNH wird nichts verändert.
 Alle Quellen nutzen dieselbe Kopplung.
 
+Eingestellt wird alles an einem Ort: im Fenster **Werkzeuge › FilMaNH** – Kopplung, Drucker, YouTube, Stream-Automatik
+und jede Einblendung. Der Drucker wird dort einmal gewählt und gilt für alle Quellen. Ein Klick auf **Szenen
+einrichten** legt fertige Szenen mit Kamera und allen Einblendungen an.
+
+<img src="docs/bilder/fenster-uebersicht.png" width="640" alt="Fenster Werkzeuge › FilMaNH: Übersicht mit Verbindung, Druckern und Anzeige">
+
 ## Was es kann
+
+### Kamera
+
+Das Live-Bild des Druckers, geholt über FilMaNH – keine Kamera-Adresse, kein Zugangscode, kein Format zum Eintragen.
+Video oder Einzelbilder, je nach Drucker; das Plugin erkennt selbst, was ankommt. Kommt das Bild über WLAN in Schüben
+an (etwa über eine FilMaNH Station), hält das Plugin eine Sekunde vor und gibt es gleichmäßig weiter – der Stream
+ruckelt nicht. Die Kamera läuft nur, solange das Bild im Programm ist (ab FilMaNH 1.4.15). Liegt in der Szene schon
+eine Medienquelle mit dem Kamerabild, setzt **Zur Szene hinzufügen** die Kamera genau an ihre Stelle.
 
 ### Druckerstatus
 
@@ -108,6 +122,8 @@ Ist der Druck fertig, beendet es den Stream wieder; YouTube schließt die Übert
 - Szenen wechseln von selbst: eine Szene für „Druck läuft“, eine für „Pause oder Abbruch“, eine für „fertig“.
 - Ein Hinweisfenster meldet, wenn etwas nicht klappt – und einen Tag bevor die YouTube-Anmeldung abläuft.
 
+<img src="docs/bilder/fenster-automatik.png" width="640" alt="Fenster Werkzeuge › FilMaNH: Stream-Automatik">
+
 ### Werbung für FilMaNH
 
 <img src="docs/bilder/werbung.png" width="720" alt="Bauchbinden: Marke, Funktion, Live-Druck">
@@ -121,12 +137,13 @@ einstellbar; während des Countdowns zum Stream-Ende setzt die Werbung aus.
 ### Musik
 
 Eine Playlist im Hintergrund aus deinen eigenen Dateien (MP3, M4A/AAC, WAV, AIFF, FLAC, CAF), mit Dauerschleife,
-Zufall und der Mediensteuerung von OBS. Musik ist nicht dabei – du wählst sie selbst.
+Zufall und der Mediensteuerung von OBS. Musik ist nicht dabei – du wählst sie selbst, im Fenster unter
+*Einblendungen › Musik*.
 
 ## Voraussetzungen
 
 - Mac mit Apple Silicon, macOS 13 oder neuer
-- OBS Studio 31 oder neuer (getestet mit 33.0.1)
+- OBS Studio 31 oder neuer (getestet mit 33.0.3)
 - [FilMaNH](https://github.com/NikolausH76/FilMaNH) im selben Netz. Ab FilMaNH 1.2.7 geht alles auch, wenn FilMaNH auf
   einem anderen Rechner läuft; ältere Versionen brauchen FilMaNH auf demselben Mac für das 3D-Modell und die Angaben je
   Farbe.
@@ -141,21 +158,25 @@ Zufall und der Mediensteuerung von OBS. Musik ist nicht dabei – du wählst sie
    Gehe zum Ordner …*, den Ordner `plugins` gegebenenfalls anlegen).
 4. OBS starten.
 
-Die DMG ist signiert und von Apple notarisiert. Entfernen: in der Druckerstatus-Quelle **Trennen**, dann den
+Die DMG ist signiert und von Apple notarisiert. Entfernen: im Fenster **Werkzeuge › FilMaNH** auf **Trennen**, dann den
 Plugin-Ordner löschen.
 
 ## Erste Schritte
 
-1. In OBS eine Quelle **FilMaNH Druckerstatus** hinzufügen.
-2. In FilMaNH *Einstellungen › Handy › QR-Code zeigen* öffnen und in den Eigenschaften der Quelle auf **Koppeln**
-   klicken. Das Plugin liest den QR-Code selbst aus dem Fenster von FilMaNH (OBS braucht dafür die Berechtigung
-   *Bildschirm- & Systemaudioaufnahme*). Läuft FilMaNH auf einem anderen Rechner: ein Bild des QR-Codes in die
-   Zwischenablage legen und **Koppeln** klicken. Ist eine
-   [FilMaNH Station](https://github.com/NikolausH76/FilMaNH-Station) Hauptgerät, zeigt FilMaNH dort den QR-Code der
-   Station, und das Plugin koppelt sich mit ihr. Wird die Station erst später Hauptgerät, einmal neu koppeln.
-3. Die übrigen Quellen hinzufügen: **FilMaNH 3D-Modell**, **FilMaNH Laufband**, **FilMaNH Ereignisse**,
-   **FilMaNH Chat**, **FilMaNH Werbung**, **FilMaNH Musik**. Alles weitere stellst du in den Eigenschaften der Quellen
-   ein.
+1. OBS starten. Beim ersten Start öffnet sich das Fenster **FilMaNH** (später unter *Werkzeuge › FilMaNH*).
+2. In FilMaNH *Einstellungen › Handy › QR-Code zeigen* öffnen und im Fenster auf **Koppeln** klicken. Das Plugin liest
+   den QR-Code selbst aus dem Fenster von FilMaNH (OBS braucht dafür die Berechtigung *Bildschirm- &
+   Systemaudioaufnahme*). Läuft FilMaNH auf einem anderen Rechner: ein Bild des QR-Codes in die Zwischenablage legen
+   und **Koppeln** klicken. Ist eine [FilMaNH Station](https://github.com/NikolausH76/FilMaNH-Station) Hauptgerät,
+   zeigt FilMaNH dort den QR-Code der Station, und das Plugin koppelt sich mit ihr. Wird die Station erst später
+   Hauptgerät, einmal neu koppeln.
+3. **Szenen einrichten** klicken. Das legt die Szenen *Druck läuft*, *Druck fertig* und *Problem* mit Kamera und allen
+   Einblendungen an und wechselt automatisch zwischen ihnen. Wer lieber selbst baut: Bei jeder Einblendung gibt es
+   **Zur Szene hinzufügen**.
+
+<img src="docs/bilder/fenster-einblendungen.png" width="640" alt="Fenster Werkzeuge › FilMaNH: Einblendungen, jede mit Hinweis, ob sie in der Szene ist">
+
+Bestehende Einstellungen aus älteren Versionen übernimmt das Plugin beim ersten Start in das Fenster.
 
 ## YouTube einrichten
 
@@ -166,8 +187,8 @@ es gibt keine gemeinsamen Schlüssel:
 2. Unter *Google Auth Platform*: App-Name und Support-E-Mail eintragen, Zielgruppe **Extern**, das Google-Konto des
    Kanals als Testnutzer hinzufügen.
 3. Einen OAuth-Client vom Typ **Desktop-App** anlegen.
-4. In der Quelle **FilMaNH Chat** Client-ID und Secret eintragen, *Antworten in den Chat schreiben erlauben* anhaken
-   (nötig für Antworten und das Anlegen von Übertragungen) und **Bei YouTube anmelden** klicken.
+4. Im Fenster **FilMaNH** unter *YouTube* Client-ID und Secret eintragen, *Antworten in den Chat schreiben erlauben*
+   einschalten (nötig für Antworten und das Anlegen von Übertragungen) und **Bei YouTube anmelden** klicken.
 
 Gut zu wissen:
 

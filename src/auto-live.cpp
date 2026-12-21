@@ -97,6 +97,7 @@ struct Run {
 	int64_t account_checked = 0;
 	int64_t expiry_checked = 0;
 	std::string serial;
+	std::string auto_serial; // automatic printer: the one followed (last seen printing)
 	int64_t job_id = 0;
 	bool thumbnail = false;
 	std::string logo;
@@ -495,7 +496,12 @@ void tick(void *, float seconds)
 	const auto snap = filmanh::Client::shared().snapshot();
 	const bool fresh = snap && (filmanh::Client::shared().status().link == filmanh::Link::Online ||
 				    now_ms() - snap->received_ms < kStaleMs);
-	const filmanh::Printer *p = fresh && !cfg.serial.empty() ? snap->find(cfg.serial) : nullptr;
+	// Automatic (empty): the printing printer, staying with the one already followed while it prints
+	const filmanh::Printer *p = nullptr;
+	if (fresh)
+		p = cfg.serial.empty() ? snap->pick("", run.auto_serial) : snap->find(cfg.serial);
+	if (cfg.serial.empty() && p && p->connected && p->printing())
+		run.auto_serial = p->serial;
 	bool printing = run.was_printing;
 	std::string key = run.seen_key;
 	if (p && p->connected) {
@@ -1017,8 +1023,6 @@ AutoLiveInfo auto_live_info(const AutoLiveSettings &st)
 	};
 	if (!st.enabled) {
 		line(T("AutoLive.State.Off"), 0);
-	} else if (st.serial.empty()) {
-		line(T("AutoLive.State.NoPrinter"), 1);
 	} else if (!test_golive() && obs_account_connected()) {
 		line(T("AutoLive.State.Account"), 2);
 	} else if (yst.state == youtube::State::NotConfigured) {

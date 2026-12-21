@@ -209,6 +209,8 @@ Printer parse_printer(NSDictionary *d)
 	p.chamber_temp_c = temperature(@"chamber_temp_c");
 	if (const auto lvl = integer(d, @"speed_level"); lvl && *lvl >= 1 && *lvl <= 4)
 		p.speed_level = lvl;
+	if (const std::string cam = str(d, @"camera"); cam == "jpeg" || cam == "h264")
+		p.camera = cam;
 	// Remaining time as shown in FilMaNH (with its learned correction) replaces the printer's value
 	if (const auto r = integer(d, @"remaining_min_corrected"); r && *r >= 0) {
 		p.remaining_min_corrected = r;

@@ -4,6 +4,7 @@
     python3 -I tools/mock-filmanh.py [--port 47499] [--state tools/sample-state.json] [--start-after S]
                                      [--finish-after S] [--finish-printer N] [--disconnect-after S]
                                      [--swap-after S] [--pause-after S] [--resume-after S]
+                                     [--camera h264|jpeg] [--camera-named h264|jpeg]
 
 Prints a one-time pairing link (valid 10 min); the sample print keeps progressing. Listens on 127.0.0.1 only;
 the self-signed certificate is kept in tools/.mock/.
@@ -12,6 +13,7 @@ the self-signed certificate is kept in tools/.mock/.
 import argparse
 import hashlib
 import json
+import random
 import re
 import secrets
 import ssl
@@ -73,6 +75,9 @@ class Mock:
         data["port"] = self.port
         elapsed = time.time() - self.started
         printers = data.get("printers", [])
+        if self.camera:
+            for p in printers:
+                p["camera"] = self.camera_named or self.camera
         if self.disconnect_after is not None and elapsed >= self.disconnect_after and len(printers) > 1:
             printers[1]["connected"] = False
         for i, p in enumerate(printers):
@@ -149,6 +154,13 @@ def handler(mock):
                 self.end_headers()
                 self.wfile.write(raw)
                 return
+            m = re.fullmatch(r"/v1/station/camera/([A-Za-z0-9_-]+)", self.path)
+            if m:
+                if self.token() not in mock.tokens:
+                    return self.unpaired()
+                if not mock.camera:
+                    return self.reply(404, {"error": "no_camera", "message": "Keine Kamera."})
+                return self.camera_stream()
             if self.path == "/stats":
                 return self.reply(200, {"fetched": mock.fetched})
             if self.path != "/v1/state":
@@ -156,6 +168,61 @@ def handler(mock):
             if self.token() not in mock.tokens:
                 return self.unpaired()
             self.reply(200, mock.state())
+
+        def camera_stream(self):
+            # Live test picture from ffmpeg: raw H.264 (Annex B) or JPEG frames, like FilMaNH 1.4.15+
+            if mock.camera == "h264":
+                out = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "25",
+                       "-bsf:v", "h264_mp4toannexb", "-f", "h264", "-"]
+                ctype, rate = "video/h264", 25
+            else:
+                out = ["-c:v", "mjpeg", "-q:v", "5", "-f", "mpjpeg", "-boundary_tag", "filmanh", "-"]
+                ctype, rate = "multipart/x-mixed-replace; boundary=filmanh", 10
+            if mock.camera_url:  # a real camera, e.g. a printer's H.264 stream
+                proc = subprocess.Popen(["curl", "-sN", mock.camera_url], stdout=subprocess.PIPE)
+            else:
+                proc = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-re", "-f", "lavfi", "-i",
+                                         f"testsrc=size=1280x720:rate={rate}", *out], stdout=subprocess.PIPE)
+            mock.camera_opens += 1
+            print(f"Kamera geöffnet ({mock.camera})", flush=True)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if mock.burst:
+                    return self.bursty(proc)
+                while chunk := proc.stdout.read1(65536):
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ssl.SSLError, OSError):
+                pass
+            finally:
+                proc.kill()
+                proc.wait()
+                print("Kamera geschlossen", flush=True)
+
+        def bursty(self, proc):
+            # Like a station over Wi-Fi: data waits 100-320 ms (now and then 0.7 s, rarely 3 s), then comes all at once
+            held, lock = [], threading.Lock()
+
+            def reader():
+                while chunk := proc.stdout.read1(65536):
+                    with lock:
+                        held.append(chunk)
+            threading.Thread(target=reader, daemon=True).start()
+            rnd = random.Random(7)
+            while proc.poll() is None:
+                r = rnd.random()
+                if r < 0.001:
+                    print("Kamera: 3 s Stau", flush=True)
+                time.sleep(3 if r < 0.001 else 0.7 if r < 0.03 else rnd.uniform(0.1, 0.32) if r < 0.35 else 0.015)
+                with lock:
+                    data, held[:] = b"".join(held), []
+                if data:
+                    self.wfile.write(data)
+                    self.wfile.flush()
 
         def do_POST(self):
             if self.path != "/v1/pair":
@@ -173,7 +240,7 @@ def handler(mock):
                 mock.tokens.add(token)
                 mock.save()
             print(f"gekoppelt: {body.get('device')}", flush=True)
-            self.reply(200, {"token": token, "computer": "Mock-Rechner"})
+            self.reply(200, {"token": token, "computer": mock.computer})
 
         def do_DELETE(self):
             if self.path != "/v1/pair":
@@ -202,6 +269,12 @@ def main():
     ap.add_argument("--pause-after", type=float, default=None, help="erster Drucker pausiert ab dann")
     ap.add_argument("--resume-after", type=float, default=None, help="… und druckt ab dann weiter")
     ap.add_argument("--files-dir", default=None, help="serve /v1/print/<id>/<file> from <dir>/drucke/<id>/")
+    ap.add_argument("--camera", choices=["h264", "jpeg"], default=None, help="Drucker mit Kamera (Testbild von ffmpeg)")
+    ap.add_argument("--computer", default="Mock-Rechner", help="Name des Rechners beim Koppeln")
+    ap.add_argument("--burst", action="store_true", help="Kamera in Schüben wie über WLAN")
+    ap.add_argument("--camera-url", default=None, help="echtes Kamerabild statt Testbild (Art wie --camera)")
+    ap.add_argument("--camera-named", choices=["h264", "jpeg"], default=None,
+                    help="im Stand gemeldete Art, wenn sie von der gelieferten abweicht (wie der U1)")
     args = ap.parse_args()
 
     cert, key, fingerprint = certificate()
@@ -212,13 +285,15 @@ def main():
         sys.exit("--pause-after muss nach --start-after liegen")
     mock.swap_after, mock.pause_after, mock.resume_after = args.swap_after, args.pause_after, args.resume_after
     mock.files_dir = args.files_dir
+    mock.camera, mock.camera_opens, mock.camera_named = args.camera, 0, args.camera_named
+    mock.burst, mock.camera_url, mock.computer = args.burst, args.camera_url, args.computer
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(mock))
     server.socket = ctx.wrap_socket(server.socket, server_side=True)
 
-    link = (f"filmanh://pair?v=1&n={quote('Mock-Rechner')}&h=127.0.0.1&p={args.port}"
+    link = (f"filmanh://pair?v=1&n={quote(args.computer)}&h=127.0.0.1&p={args.port}"
             f"&f={fingerprint}&s={mock.secret}")
     print(f"Mock-FilMaNH auf https://127.0.0.1:{args.port}", flush=True)
     print(f"Kopplungs-Link (10 min, einmal):\n{link}", flush=True)

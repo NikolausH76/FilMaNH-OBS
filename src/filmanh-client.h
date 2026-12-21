@@ -4,7 +4,9 @@
 
 #include "filmanh-model.h"
 
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -52,6 +54,11 @@ struct LinkInfo {
 	std::vector<std::string> hosts;
 };
 
+enum class CameraResult {
+	Ended,       // the picture ran and ended (closed, cancelled, FilMaNH stopped it)
+	Unavailable, // not paired, not reachable, no camera or the camera delivers nothing
+};
+
 class Client {
 public:
 	static Client &shared();
@@ -81,6 +88,13 @@ public:
 	// A file of a print from FilMaNH 1.2.7+ (name: toolpath, layers or image), over the paired, pinned connection.
 	// Blocking – never on the UI or graphics thread.
 	std::optional<std::vector<uint8_t>> fetch_print_file(int64_t job_id, const std::string &name, size_t max_bytes);
+	// Live picture of a printer (GET /v1/station/camera/{serial}, FilMaNH 1.4.15+) over the paired, pinned
+	// connection: on_start(content type) once, then on_data for each piece (multipart: one whole part per call),
+	// until either returns false, `cancel` is set, FilMaNH ends the stream or stop() is called. Blocking – own
+	// thread only.
+	CameraResult stream_camera(const std::string &serial, const std::function<bool(const std::string &)> &on_start,
+				   const std::function<bool(const uint8_t *, size_t)> &on_data,
+				   const std::atomic<bool> &cancel);
 
 	Client(const Client &) = delete;
 	Client &operator=(const Client &) = delete;

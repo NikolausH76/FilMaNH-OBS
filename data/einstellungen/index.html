@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="fenster.css">
+<title>FilMaNH</title>
+</head>
+<body>
+<nav id="nav">
+  <a data-page="overview" class="on"><span class="ico">◉</span><span data-t="Window.Page.Overview"></span></a>
+  <a data-page="stream"><span class="ico">▶</span><span data-t="Window.Page.Stream"></span></a>
+  <a data-page="elements"><span class="ico">▣</span><span data-t="Window.Page.Elements"></span></a>
+  <a data-page="youtube"><span class="ico">✉</span><span data-t="Window.Page.YouTube"></span></a>
+  <div class="grow"></div>
+  <div class="ver" id="ver"></div>
+</nav>
+<main id="main">
+  <section id="page-overview" class="page"></section>
+  <section id="page-stream" class="page" hidden></section>
+  <section id="page-elements" class="page" hidden></section>
+  <section id="page-youtube" class="page" hidden></section>
+</main>
+<script src="fenster.js"></script>
+</body>
+</html>

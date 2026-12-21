@@ -8,7 +8,9 @@
 #include <util/platform.h>
 
 #include "music-source.h"
+#include "settings-store.h"
 #include "source-common.h"
+#include "source-props.h"
 
 #include <algorithm>
 #include <chrono>
@@ -363,7 +365,7 @@ void Music::run()
 	}
 }
 
-void music_update(void *data, obs_data_t *s)
+void music_apply(void *data, obs_data_t *s)
 {
 	auto *m = static_cast<Music *>(data);
 	std::vector<std::string> entries;
@@ -408,6 +410,13 @@ void music_update(void *data, obs_data_t *s)
 	m->cv.notify_all();
 }
 
+void music_update(void *data, obs_data_t *own)
+{
+	obs_data_t *s = settings::compose(kSourceId, own);
+	music_apply(data, s);
+	obs_data_release(s);
+}
+
 void music_defaults(obs_data_t *s)
 {
 	// Bundled tracks (plugin Resources/music) start the default playlist
@@ -444,7 +453,8 @@ bool next_clicked(obs_properties_t *, obs_property_t *, void *data)
 	return true;
 }
 
-obs_properties_t *music_properties(void *data)
+// Settings in the FilMaNH window
+obs_properties_t *music_settings(void *data)
 {
 	auto *m = static_cast<Music *>(data);
 	std::string info;
@@ -491,6 +501,11 @@ obs_properties_t *music_properties(void *data)
 	obs_properties_add_bool(props, "shuffle", T("Music.Shuffle"));
 	obs_properties_add_bool(props, "pause_inactive", T("Music.PauseInactive"));
 	return props;
+}
+
+obs_properties_t *music_properties(void *data)
+{
+	return source_properties(static_cast<Music *>(data)->source, settings::kMusic);
 }
 
 void *music_create(obs_data_t *settings, obs_source_t *source)
@@ -580,6 +595,7 @@ void go_next(Music &m)
 
 void register_music_source()
 {
+	settings::register_kind({kSourceId, settings::kMusic, music_defaults, music_settings});
 	obs_source_info info = {};
 	info.id = kSourceId;
 	info.type = OBS_SOURCE_TYPE_INPUT;

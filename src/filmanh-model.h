@@ -95,6 +95,8 @@ struct Printer {
 	std::optional<PrintInfo> print;
 	std::string job; // set only while printing
 	std::vector<Unit> units;
+	// FilMaNH 1.4.15 or later: what /v1/station/camera delivers, "jpeg" or "h264"; empty = no camera (or older FilMaNH)
+	std::string camera;
 
 	bool printing() const { return state == "RUNNING" || state == "PAUSE" || state == "PREPARE"; }
 

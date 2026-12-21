@@ -18,7 +18,7 @@ if(NOT CMAKE_OSX_ARCHITECTURES)
 endif()
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Mindestversion von OBS 33")
 
-project(filmanh-obs VERSION 0.9.1 LANGUAGES C CXX OBJC OBJCXX)
+project(filmanh-obs VERSION 0.10.0 LANGUAGES C CXX OBJC OBJCXX)
 
 if(NOT APPLE)
   message(FATAL_ERROR "Diese Fassung des Plugins gibt es nur für macOS.")
@@ -98,6 +98,8 @@ set(WERBUNG_FILES data/werbung/plugin.html data/werbung/spots.css data/werbung/s
   data/werbung/chat.html data/werbung/chat.css data/werbung/chat.js
   data/werbung/laufband.html data/werbung/laufband.css data/werbung/laufband.js)
 set_source_files_properties(${WERBUNG_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/werbung")
+set(WINDOW_FILES data/einstellungen/index.html data/einstellungen/fenster.css data/einstellungen/fenster.js)
+set_source_files_properties(${WINDOW_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/einstellungen")
 
 add_library(filmanh-obs MODULE
   src/plugin-main.cpp
@@ -146,6 +148,23 @@ add_library(filmanh-obs MODULE
   src/realistic-render.mm
   src/notice-window.h
   src/notice-window.mm
+  src/settings-store.h
+  src/settings-store.cpp
+  src/automation.h
+  src/automation.cpp
+  src/source-props.h
+  src/source-props.cpp
+  src/window-pages.h
+  src/window-pages.cpp
+  src/scene-setup.h
+  src/scene-setup.cpp
+  src/settings-window.h
+  src/settings-window.mm
+  src/camera-relay.h
+  src/camera-relay.cpp
+  src/camera-source.h
+  src/camera-source.cpp
+  ${WINDOW_FILES}
   ${LOCALE_FILES}
   ${EFFECT_FILES}
   ${MUSIC_FILES}
@@ -154,7 +173,7 @@ target_compile_options(filmanh-obs PRIVATE ${COMMON_WARNINGS} $<$<COMPILE_LANGUA
 target_compile_definitions(filmanh-obs PRIVATE FILMANH_OBS_VERSION="${PROJECT_VERSION}")
 target_link_libraries(filmanh-obs PRIVATE filmanh_client filmanh_core obs_libobs obs_frontend_api
   "-framework AppKit" "-framework CoreImage" "-framework Vision" "-framework ScreenCaptureKit"
-  "-framework SceneKit" "-framework Metal" "-framework AudioToolbox" "-framework Security" "-framework ImageIO" z)
+  "-framework SceneKit" "-framework WebKit" "-framework Metal" "-framework AudioToolbox" "-framework Security" "-framework ImageIO" z)
 set_target_properties(filmanh-obs PROPERTIES
   BUNDLE TRUE
   BUNDLE_EXTENSION plugin

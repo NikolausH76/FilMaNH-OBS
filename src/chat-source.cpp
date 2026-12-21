@@ -6,7 +6,9 @@
 #include "chat-source.h"
 #include "auto-live.h"
 #include "filmanh-client.h"
+#include "settings-store.h"
 #include "source-common.h"
+#include "source-props.h"
 #include "spot-common.h"
 #include "youtube-client.h"
 
@@ -36,8 +38,6 @@ constexpr double kScanSeconds = 30;
 constexpr size_t kPendingMax = 60; // messages queued while the page is still loading
 
 struct Settings {
-	youtube::Config yt;
-	std::string client_id;
 	uint32_t width = 520, height = 640;
 	int max_messages = 8, visible_s = 90, scale = 100;
 	bool avatars = true, badges = true;
@@ -48,7 +48,6 @@ struct Settings {
 	int cooldown_s = 20;
 	bool reply_in_chat = false;
 	std::string serial;
-	AutoLiveSettings live;
 };
 
 struct Chat {
@@ -70,8 +69,6 @@ struct Chat {
 	std::vector<std::string> pending_removed;   // JSON values (ids/channels) to remove
 	std::string recent;
 	std::deque<std::string> sent; // own chat replies come back as messages; don't show them twice
-	uint64_t yt_generation = 0;
-	uint64_t live_generation = 0;
 	// Print file, for !kosten
 	std::future<JobInfo> job_pending;
 	JobInfo job;
@@ -407,13 +404,6 @@ void chat_tick(void *data, float seconds)
 	c->clock += seconds;
 
 	youtube::Client &yt = youtube::Client::shared();
-	// Refresh the properties when the connection state changes
-	const uint64_t lg = auto_live_generation();
-	if (const uint64_t g = yt.generation(); g != c->yt_generation || lg != c->live_generation) {
-		c->yt_generation = g;
-		c->live_generation = lg;
-		obs_source_update_properties(c->source);
-	}
 	// Don't show old messages when the source is created
 	if (!c->seq_ready) {
 		c->seq = yt.last_seq();
@@ -501,15 +491,10 @@ std::vector<std::string> split_words(const std::string &s)
 	return out;
 }
 
-void chat_update(void *data, obs_data_t *s)
+void chat_apply(void *data, obs_data_t *s)
 {
 	auto *c = static_cast<Chat *>(data);
 	Settings st;
-	st.client_id = trim(obs_data_get_string(s, "yt_client_id"));
-	st.yt.budget_units = int(std::clamp<long long>(obs_data_get_int(s, "yt_budget"), 500, 10000));
-	st.yt.expected_hours = double(std::clamp<long long>(obs_data_get_int(s, "yt_hours"), 1, 24));
-	st.yt.video_id = trim(obs_data_get_string(s, "yt_video_id"));
-	st.yt.write_access = obs_data_get_bool(s, "yt_write");
 	st.width = uint32_t(std::clamp<long long>(obs_data_get_int(s, "width"), 200, 3840));
 	st.height = uint32_t(std::clamp<long long>(obs_data_get_int(s, "height"), 150, 2160));
 	st.max_messages = int(std::clamp<long long>(obs_data_get_int(s, "max_messages"), 1, 30));
@@ -526,34 +511,20 @@ void chat_update(void *data, obs_data_t *s)
 	st.cooldown_s = int(std::clamp<long long>(obs_data_get_int(s, "cooldown_s"), 0, 600));
 	st.reply_in_chat = obs_data_get_bool(s, "reply_in_chat");
 	st.serial = obs_data_get_string(s, "printer");
-	AutoLiveSettings &live = st.live;
-	live.enabled = obs_data_get_bool(s, "auto_live");
-	live.serial = obs_data_get_string(s, "live_printer");
-	live.min_minutes = int(std::clamp<long long>(obs_data_get_int(s, "live_min"), 0, 600));
-	live.privacy = obs_data_get_string(s, "live_privacy");
-	// Empty field = default text, so the template can be restored without resetting the whole source.
-	live.title = trim(obs_data_get_string(s, "live_title"));
-	if (live.title.empty())
-		live.title = T("AutoLive.Default.Title");
-	live.description = obs_data_get_string(s, "live_description");
-	if (trim(live.description).empty())
-		live.description = T("AutoLive.Default.Description");
-	live.thumbnail = obs_data_get_bool(s, "live_thumbnail");
-	live.logo = trim(obs_data_get_string(s, "live_logo"));
-	live.manual = obs_data_get_bool(s, "live_manual");
-	live.testing_project = obs_data_get_bool(s, "yt_testing");
-	auto_live_configure(c, live);
-	youtube::Client::shared().configure(st.yt);
 	std::lock_guard<std::mutex> lock(c->mutex);
 	c->settings = std::move(st);
 	c->settings_changed = true;
 }
 
+void chat_update(void *data, obs_data_t *own)
+{
+	obs_data_t *s = settings::compose(kSourceId, own);
+	chat_apply(data, s);
+	obs_data_release(s);
+}
+
 void chat_defaults(obs_data_t *s)
 {
-	obs_data_set_default_int(s, "yt_budget", 9000);
-	obs_data_set_default_int(s, "yt_hours", 4);
-	obs_data_set_default_bool(s, "yt_write", false);
 	obs_data_set_default_int(s, "width", 520);
 	obs_data_set_default_int(s, "height", 640);
 	obs_data_set_default_int(s, "max_messages", 8);
@@ -569,42 +540,7 @@ void chat_defaults(obs_data_t *s)
 	obs_data_set_default_bool(s, "commands", true);
 	obs_data_set_default_int(s, "cooldown_s", 20);
 	obs_data_set_default_bool(s, "reply_in_chat", false);
-	obs_data_set_default_string(s, "printer", "");
-	obs_data_set_default_bool(s, "yt_testing", true);
-	obs_data_set_default_bool(s, "auto_live", false);
-	obs_data_set_default_string(s, "live_printer", "");
-	obs_data_set_default_int(s, "live_min", 10);
-	obs_data_set_default_string(s, "live_privacy", "public");
-	obs_data_set_default_string(s, "live_title", T("AutoLive.Default.Title"));
-	obs_data_set_default_string(s, "live_description", T("AutoLive.Default.Description"));
-	obs_data_set_default_bool(s, "live_thumbnail", true);
-	obs_data_set_default_string(s, "live_logo", "");
-	obs_data_set_default_bool(s, "live_manual", true);
-}
-
-bool login_clicked(obs_properties_t *, obs_property_t *, void *data)
-{
-	auto *c = static_cast<Chat *>(data);
-	obs_data_t *s = obs_source_get_settings(c->source);
-	const std::string id = trim(obs_data_get_string(s, "yt_client_id"));
-	const std::string secret = trim(obs_data_get_string(s, "yt_client_secret"));
-	// Never keep the secret in the scene settings; it goes to the Keychain.
-	obs_data_erase(s, "yt_client_secret");
-	obs_data_release(s);
-	youtube::Client::shared().sign_in(id, secret);
-	return true;
-}
-
-bool logout_clicked(obs_properties_t *, obs_property_t *, void *)
-{
-	youtube::Client::shared().sign_out();
-	return true;
-}
-
-bool setup_key_clicked(obs_properties_t *, obs_property_t *, void *)
-{
-	auto_live_setup_key();
-	return false; // the result refreshes the properties itself
+	obs_data_set_default_string(s, "printer", "@");
 }
 
 bool sample_clicked(obs_properties_t *, obs_property_t *, void *data)
@@ -613,150 +549,13 @@ bool sample_clicked(obs_properties_t *, obs_property_t *, void *data)
 	return false;
 }
 
-void add_info(obs_properties_t *props, const char *key, const std::string &text,
-	      obs_text_info_type type = OBS_TEXT_INFO_NORMAL)
-{
-	obs_property_t *p = obs_properties_add_text(props, key, text.c_str(), OBS_TEXT_INFO);
-	obs_property_text_set_info_type(p, type);
-	obs_property_text_set_info_word_wrap(p, true);
-}
-
-std::string state_text(const youtube::Status &st, obs_text_info_type &type)
-{
-	using youtube::State;
-	type = OBS_TEXT_INFO_NORMAL;
-	std::string out;
-	switch (st.state) {
-	case State::NotConfigured: out = T("Chat.State.NotConfigured"); break;
-	case State::SigningIn: out = T("Chat.State.SigningIn"); break;
-	case State::Idle: out = T("Chat.State.Idle"); break;
-	case State::Searching: out = T("Chat.State.Searching"); break;
-	case State::Connected: out = fill(T("Chat.State.Connected"), {{"title", st.detail}}); break;
-	case State::ChatEnded: out = T("Chat.State.Ended"); break;
-	case State::QuotaExhausted:
-		out = T("Chat.State.Quota");
-		type = OBS_TEXT_INFO_WARNING;
-		break;
-	case State::Revoked:
-		out = T("Chat.State.Revoked");
-		type = OBS_TEXT_INFO_ERROR;
-		break;
-	case State::Error:
-		out = fill(T("Chat.State.Error"), {{"detail", st.detail}});
-		type = OBS_TEXT_INFO_WARNING;
-		break;
-	}
-	if (!st.message.empty())
-		out = st.message + " " + out;
-	out += " " + fill(T("Chat.State.Quota.Line"),
-			  {{"used", std::to_string(st.units_today)}, {"budget", std::to_string(st.budget)}});
-	if (st.state == State::Connected && st.interval_s > 0)
-		out += " " + fill(T("Chat.State.Interval"), {{"s", std::to_string(int(st.interval_s + 0.5))}});
-	return out;
-}
-
-obs_properties_t *chat_properties(void *data)
+// Settings in the FilMaNH window
+obs_properties_t *chat_settings(void *data)
 {
 	auto *c = static_cast<Chat *>(data);
-	const youtube::Status yst = youtube::Client::shared().status();
-	const auto snap = Client::shared().snapshot();
-	std::string serial;
-	{
-		std::lock_guard<std::mutex> lock(c->mutex);
-		serial = c->settings.serial;
-	}
 	obs_properties_t *props = obs_properties_create();
 	obs_property_t *p;
 
-	// ---------- YouTube connection ----------
-	obs_properties_t *conn = obs_properties_create();
-	obs_text_info_type type;
-	const std::string state = state_text(yst, type);
-	add_info(conn, "yt_status", state, type);
-	const bool signed_in = yst.state != youtube::State::NotConfigured && yst.state != youtube::State::Revoked &&
-			       yst.state != youtube::State::SigningIn;
-	if (!signed_in) {
-		obs_properties_add_text(conn, "yt_client_id", T("Chat.ClientId"), OBS_TEXT_DEFAULT);
-		obs_properties_add_text(conn, "yt_client_secret", T("Chat.ClientSecret"), OBS_TEXT_PASSWORD);
-		obs_properties_add_bool(conn, "yt_write", T("Chat.Write"));
-		if (yst.state != youtube::State::SigningIn)
-			obs_properties_add_button2(conn, "yt_login", T("Chat.Login"), login_clicked, c);
-		add_info(conn, "yt_help", T("Chat.LoginHelp"));
-	} else {
-		obs_properties_add_button2(conn, "yt_logout", T("Chat.Logout"), logout_clicked, c);
-		if (!yst.can_write)
-			add_info(conn, "yt_write_help", T("Chat.WriteHelp"));
-	}
-	obs_properties_add_text(conn, "yt_video_id", T("Chat.VideoId"), OBS_TEXT_DEFAULT);
-	p = obs_properties_add_int_slider(conn, "yt_budget", T("Chat.Budget"), 500, 10000, 500);
-	obs_property_int_set_suffix(p, T("Chat.Units"));
-	p = obs_properties_add_int_slider(conn, "yt_hours", T("Chat.Hours"), 1, 24, 1);
-	obs_property_int_set_suffix(p, " h");
-	add_info(conn, "yt_budget_help", T("Chat.BudgetHelp"));
-	obs_properties_add_bool(conn, "yt_testing", T("AutoLive.Testing"));
-	obs_properties_add_group(props, "group_youtube", T("Chat.Group.YouTube"), OBS_GROUP_NORMAL, conn);
-
-	// ---------- Auto go-live ----------
-	obs_properties_t *live = obs_properties_create();
-	{
-		AutoLiveSettings ls;
-		{
-			std::lock_guard<std::mutex> lock(c->mutex);
-			ls = c->settings.live;
-		}
-		const AutoLiveInfo info = auto_live_info(ls);
-		add_info(live, "live_status", info.text,
-			 info.level >= 2   ? OBS_TEXT_INFO_ERROR
-			 : info.level == 1 ? OBS_TEXT_INFO_WARNING
-					   : OBS_TEXT_INFO_NORMAL);
-		// Only a specific printer, no "Automatic" entry
-		p = obs_properties_add_list(live, "live_printer", T("Printer"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
-		obs_property_list_add_string(p, T("AutoLive.Printer.Choose"), "");
-		bool found = ls.serial.empty();
-		const filmanh::Printer *chosen = nullptr;
-		if (snap)
-			for (const auto &pr : snap->printers) {
-				std::string label = pr.name.empty() ? pr.serial : pr.name;
-				if (!pr.model.empty() && pr.model != label)
-					label += " (" + pr.model + ")";
-				obs_property_list_add_string(p, label.c_str(), pr.serial.c_str());
-				if (pr.serial == ls.serial) {
-					found = true;
-					chosen = &pr;
-				}
-			}
-		if (!found)
-			obs_property_list_add_string(p, fill(T("Printer.Missing"), {{"serial", ls.serial}}).c_str(),
-						     ls.serial.c_str());
-		p = obs_properties_add_int_slider(live, "live_min", T("AutoLive.MinMinutes"), 0, 240, 5);
-		obs_property_int_set_suffix(p, " min");
-		p = obs_properties_add_list(live, "live_privacy", T("AutoLive.Privacy"), OBS_COMBO_TYPE_LIST,
-					    OBS_COMBO_FORMAT_STRING);
-		obs_property_list_add_string(p, T("AutoLive.Privacy.Public"), "public");
-		obs_property_list_add_string(p, T("AutoLive.Privacy.Unlisted"), "unlisted");
-		obs_property_list_add_string(p, T("AutoLive.Privacy.Private"), "private");
-		obs_properties_add_text(live, "live_title", T("AutoLive.Title"), OBS_TEXT_DEFAULT);
-		// Title preview with the selected printer and its current print, or a sample name
-		{
-			const ModelName m = split_model(chosen ? chosen->model : "Bambu Lab H2C");
-			const std::string name = chosen && !chosen->name.empty() ? chosen->name : m.model;
-			const std::string job = chosen && chosen->printing() && !chosen->job.empty()
-							? auto_live_job_name(chosen->job)
-							: T("AutoLive.SampleJob");
-			add_info(live, "live_title_sample",
-				 fill(T("AutoLive.TitleSample"), {{"title", auto_live_fill(ls.title, m.brand, m.model, name, job, "", "")}}));
-		}
-		obs_properties_add_text(live, "live_description", T("AutoLive.Description"), OBS_TEXT_MULTILINE);
-		obs_properties_add_bool(live, "live_thumbnail", T("AutoLive.Thumbnail"));
-		obs_properties_add_path(live, "live_logo", T("AutoLive.Logo"), OBS_PATH_FILE, T("AutoLive.Logo.Filter"),
-					nullptr);
-		obs_properties_add_bool(live, "live_manual", T("AutoLive.Manual"));
-		obs_properties_add_button2(live, "live_setup_key", T("AutoLive.SetupKey"), setup_key_clicked, c);
-		add_info(live, "live_help", T("AutoLive.Help"));
-	}
-	obs_properties_add_group(props, "auto_live", T("AutoLive.Group"), OBS_GROUP_CHECKABLE, live);
-
-	// ---------- Appearance ----------
 	obs_properties_t *look = obs_properties_create();
 	obs_properties_add_button2(look, "sample", T("Chat.Sample"), sample_clicked, c);
 	p = obs_properties_add_int(look, "width", T("Chat.Width"), 200, 3840, 10);
@@ -770,10 +569,8 @@ obs_properties_t *chat_properties(void *data)
 	obs_property_int_set_suffix(p, " %");
 	obs_properties_add_bool(look, "avatars", T("Chat.Avatars"));
 	obs_properties_add_bool(look, "badges", T("Chat.Badges"));
-	obs_properties_add_color(look, "accent", T("Look.Accent"));
 	obs_properties_add_group(props, "group_chat_look", T("Group.Look"), OBS_GROUP_NORMAL, look);
 
-	// ---------- Filters ----------
 	obs_properties_t *filter = obs_properties_create();
 	obs_properties_add_bool(filter, "hide_links", T("Chat.HideLinks"));
 	obs_properties_add_bool(filter, "hide_commands", T("Chat.HideCommands"));
@@ -781,15 +578,19 @@ obs_properties_t *chat_properties(void *data)
 	obs_properties_add_text(filter, "blocked", T("Chat.Blocked"), OBS_TEXT_MULTILINE);
 	obs_properties_add_group(props, "group_filter", T("Chat.Group.Filter"), OBS_GROUP_NORMAL, filter);
 
-	// ---------- Commands ----------
 	obs_properties_t *cmds = obs_properties_create();
-	add_printer_list(cmds, snap.get(), serial);
 	p = obs_properties_add_int_slider(cmds, "cooldown_s", T("Chat.Cooldown"), 0, 600, 5);
 	obs_property_int_set_suffix(p, " s");
 	obs_properties_add_bool(cmds, "reply_in_chat", T("Chat.ReplyInChat"));
-	add_info(cmds, "commands_help", T("Chat.CommandsHelp"));
+	p = obs_properties_add_text(cmds, "commands_help", T("Chat.CommandsHelp"), OBS_TEXT_INFO);
+	obs_property_text_set_info_word_wrap(p, true);
 	obs_properties_add_group(props, "commands", T("Chat.Group.Commands"), OBS_GROUP_CHECKABLE, cmds);
 	return props;
+}
+
+obs_properties_t *chat_properties(void *data)
+{
+	return source_properties(static_cast<Chat *>(data)->source, settings::kChat);
 }
 
 // ---------- Lifecycle ----------
@@ -807,7 +608,6 @@ void *chat_create(obs_data_t *settings, obs_source_t *source)
 void chat_destroy(void *data)
 {
 	auto *c = static_cast<Chat *>(data);
-	auto_live_forget(c);
 	c->page.destroy();
 	if (c->job_pending.valid())
 		c->job_pending.wait();
@@ -818,6 +618,7 @@ void chat_destroy(void *data)
 
 void register_chat_source()
 {
+	settings::register_kind({kSourceId, settings::kChat, chat_defaults, chat_settings});
 	obs_source_info info = {};
 	info.id = kSourceId;
 	info.type = OBS_SOURCE_TYPE_INPUT;

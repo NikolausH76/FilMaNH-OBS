@@ -7,7 +7,9 @@
 #include "auto-stop.h"
 #include "filmanh-client.h"
 #include "job-files.h"
+#include "settings-store.h"
 #include "source-common.h"
+#include "source-props.h"
 #include "spot-common.h"
 #include "werbung-source.h"
 
@@ -381,7 +383,7 @@ std::string one_of(const char *value, const char *const *list, size_t count)
 	return list[0];
 }
 
-void ads_update(void *data, obs_data_t *s)
+void ads_apply(void *data, obs_data_t *s)
 {
 	auto *a = static_cast<Ads *>(data);
 	Settings st;
@@ -432,6 +434,13 @@ void ads_update(void *data, obs_data_t *s)
 	a->settings_changed = true;
 }
 
+void ads_update(void *data, obs_data_t *own)
+{
+	obs_data_t *s = settings::compose(kSourceId, own);
+	ads_apply(data, s);
+	obs_data_release(s);
+}
+
 void ads_defaults(obs_data_t *s)
 {
 	obs_data_set_default_int(s, "interval_min", 3);
@@ -441,7 +450,7 @@ void ads_defaults(obs_data_t *s)
 	obs_data_set_default_bool(s, "pause_countdown", true);
 	for (const char *k : {"spot_brand", "spot_features", "spot_card", "spot_live", "spot_end"})
 		obs_data_set_default_bool(s, k, true);
-	obs_data_set_default_string(s, "printer", "");
+	obs_data_set_default_string(s, "printer", "@");
 	obs_data_set_default_string(s, "position", kPositions[0]);
 	obs_data_set_default_string(s, "card_position", kCardPositions[0]);
 	obs_data_set_default_int(s, "scale", 100);
@@ -513,7 +522,8 @@ void add_info(obs_properties_t *props, const char *key, const std::string &text,
 	obs_property_text_set_info_word_wrap(p, true);
 }
 
-obs_properties_t *ads_properties(void *data)
+// Settings in the FilMaNH window
+obs_properties_t *ads_settings(void *data)
 {
 	auto *a = static_cast<Ads *>(data);
 	Client::shared().poke();
@@ -573,7 +583,6 @@ obs_properties_t *ads_properties(void *data)
 	obs_properties_add_bool(spots, "spot_card", T("Ads.Spot.Card"));
 	obs_properties_add_bool(spots, "spot_live", T("Ads.Spot.Live"));
 	obs_properties_add_bool(spots, "spot_end", T("Ads.Spot.End"));
-	add_printer_list(spots, snap.get(), serial);
 	add_info(spots, "live_info", live_info.empty() ? T("Ads.LiveInfo.None") : live_info);
 	obs_properties_add_group(props, "group_spots", T("Ads.Group.Spots"), OBS_GROUP_NORMAL, spots);
 
@@ -587,7 +596,6 @@ obs_properties_t *ads_properties(void *data)
 		obs_property_list_add_string(p, T(("Ads.Pos." + std::string(pos)).c_str()), pos);
 	p = obs_properties_add_int_slider(look, "scale", T("Ads.Scale"), 50, 150, 5);
 	obs_property_int_set_suffix(p, " %");
-	obs_properties_add_color(look, "accent", T("Look.Accent"));
 	obs_properties_add_group(props, "group_ads_look", T("Group.Look"), OBS_GROUP_NORMAL, look);
 
 	obs_properties_t *brand = obs_properties_create();
@@ -632,6 +640,11 @@ obs_properties_t *ads_properties(void *data)
 	obs_properties_add_group(props, "group_end", T("Ads.Group.End"), OBS_GROUP_NORMAL, end);
 
 	return props;
+}
+
+obs_properties_t *ads_properties(void *data)
+{
+	return source_properties(static_cast<Ads *>(data)->source, settings::kAds);
 }
 
 void ads_tick(void *data, float seconds)
@@ -796,6 +809,7 @@ void ads_render(void *data, gs_effect_t *)
 
 void register_werbung_source()
 {
+	settings::register_kind({kSourceId, settings::kAds, ads_defaults, ads_settings});
 	obs_source_info info = {};
 	info.id = kSourceId;
 	info.type = OBS_SOURCE_TYPE_INPUT;

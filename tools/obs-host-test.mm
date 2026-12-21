@@ -1,10 +1,10 @@
 // Loads the built plugin into libobs from /Applications/OBS.app (no OBS UI, no user scenes), creates a source,
-// lists its properties and renders it to a PNG.
+// lists its properties and renders it to a PNG. Pairing and WINDOW_MSGS go through the FilMaNH window's messages.
 //
 //   FILMANH_OBS_PAIRING_FILE=/path/pairing.json \
 //     build/filmanh-obs-host-test build/filmanh-obs.plugin out.png [seconds] [pair-link|-] [source-id]
 //
-// Env: SETTINGS=<json>, FRAMES=n, ACTIVE=1, BACKDROP=r,g,b, ALSO_SOURCE=<id> [ALSO_SETTINGS=<json>],
+// Env: SETTINGS=<json>, WINDOW_MSGS=<file, one message per line>, EXTRA_MODULES=<a.plugin:b.plugin>, FRAMES=n, ACTIVE=1, BACKDROP=r,g,b, ALSO_SOURCE=<id> [ALSO_SETTINGS=<json>], MORE_SOURCES/LATE_SOURCES=<json list>,
 // ADS_PRESSES=n, ADS_GAP=s, ADS_BUTTON=<name>, FILMANH_TEST_GOLIVE=1|manual=<s>.
 
 #import <CoreGraphics/CoreGraphics.h>
@@ -16,6 +16,7 @@
 #include <util/platform.h>
 
 #include <cmath>
+#include <dlfcn.h>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -157,6 +158,11 @@ int main(int argc, char **argv)
 		const int seconds = argc > 3 ? atoi(argv[3]) : 4;
 		NSString *config = [NSTemporaryDirectory() stringByAppendingPathComponent:@"filmanh-obs-host-test"];
 
+		// Every run starts like a first start after the update: the common settings come from the test sources
+		for (NSString *f in @[@"einstellungen.json", @"einstellungen.json.bak", @"einstellungen.json.tmp"])
+			[NSFileManager.defaultManager removeItemAtPath:[[config stringByAppendingPathComponent:@"filmanh-obs"]
+									       stringByAppendingPathComponent:f]
+								error:nil];
 		if (!obs_startup("de-DE", config.UTF8String, nullptr)) {
 			fprintf(stderr, "obs_startup fehlgeschlagen\n");
 			return 1;
@@ -181,6 +187,24 @@ int main(int argc, char **argv)
 		if (rv != OBS_VIDEO_SUCCESS) {
 			fprintf(stderr, "obs_reset_video: %d\n", rv);
 			return 1;
+		}
+
+		// EXTRA_MODULES=a.plugin:b.plugin – OBS's own modules the test needs (e.g. obs-ffmpeg for the camera)
+		if (const char *extra = getenv("EXTRA_MODULES")) {
+			std::string list = extra;
+			for (size_t start = 0; start < list.size();) {
+				size_t end = list.find(':', start);
+				if (end == std::string::npos)
+					end = list.size();
+				const std::string plugin = list.substr(start, end - start);
+				start = end + 1;
+				const std::string name = plugin.substr(plugin.rfind('/') + 1, plugin.rfind('.') - plugin.rfind('/') - 1);
+				obs_module_t *mod = nullptr;
+				if (obs_open_module(&mod, (plugin + "/Contents/MacOS/" + name).c_str(),
+						    (plugin + "/Contents/Resources").c_str()) != MODULE_SUCCESS ||
+				    !obs_init_module(mod))
+					fprintf(stderr, "Modul %s nicht geladen\n", name.c_str());
+			}
 		}
 
 		obs_module_t *module = nullptr;
@@ -218,39 +242,104 @@ int main(int argc, char **argv)
 				obs_source_inc_showing(also);
 		}
 
-		if (argc > 4 && std::string(argv[4]) != "-") {
-			obs_data_t *s = obs_source_get_settings(source);
-			obs_data_set_string(s, "pair_link", argv[4]);
-			obs_data_release(s);
-			obs_properties_t *props = obs_source_properties(source);
-			obs_property_t *button = obs_properties_get(props, "pair");
-			if (!button) {
-				fprintf(stderr, "Kein Knopf „Koppeln“ (schon gekoppelt?)\n");
-			} else {
-				obs_property_button_clicked(button, source);
-				// Pairing runs asynchronously; wait up to 20 s
-				for (int i = 0; i < 80; i++) {
-					std::this_thread::sleep_for(std::chrono::milliseconds(250));
-					obs_properties_t *after = obs_source_properties(source);
-					obs_property_t *r = obs_properties_get(after, "pair_result");
-					const std::string text = r ? obs_property_description(r) : "";
-					const bool running = obs_properties_get(after, "pair") == nullptr &&
-							     obs_properties_get(after, "unpair") == nullptr;
-					obs_properties_destroy(after);
-					if (!running && !text.empty()) {
-						printf("Koppeln: %s\n", text.c_str());
-						break;
-					}
-				}
+		// The FilMaNH window's message interface (pairing, window pages)
+		using WindowFn = char *(*)(const char *);
+		void *lib = dlopen((bundle + "/Contents/MacOS/filmanh-obs").c_str(), RTLD_NOW | RTLD_NOLOAD);
+		auto window = lib ? reinterpret_cast<WindowFn>(dlsym(lib, "filmanh_obs_window_message")) : nullptr;
+		auto ask = [&](const std::string &json) {
+			std::string out;
+			if (char *r = window ? window(json.c_str()) : nullptr) {
+				out = r;
+				bfree(r);
 			}
-			obs_properties_destroy(props);
-			s = obs_source_get_settings(source);
-			printf("Link-Feld danach: \"%s\"\n", obs_data_get_string(s, "pair_link"));
-			obs_data_release(s);
+			return out;
+		};
+
+		// MORE_SOURCES / LATE_SOURCES=[{"id":…,"settings":{…}},…]: more sources before the takeover, and sources
+		// met only later (as after switching the scene collection)
+		std::vector<obs_source_t *> extra;
+		auto make_sources = [&](const char *env) {
+			obs_data_t *wrap = getenv(env) ? obs_data_create_from_json(
+								 (std::string("{\"l\":") + getenv(env) + "}").c_str())
+						       : nullptr;
+			obs_data_array_t *list = wrap ? obs_data_get_array(wrap, "l") : nullptr;
+			for (size_t i = 0; list && i < obs_data_array_count(list); i++) {
+				obs_data_t *it = obs_data_array_item(list, i);
+				obs_data_t *st = obs_data_get_obj(it, "settings");
+				const std::string name = std::string(env) + " " + std::to_string(i + 1);
+				if (obs_source_t *x = obs_source_create(obs_data_get_string(it, "id"), name.c_str(), st, nullptr))
+					extra.push_back(x);
+				obs_data_release(st);
+				obs_data_release(it);
+			}
+			obs_data_array_release(list);
+			obs_data_release(wrap);
+		};
+		make_sources("MORE_SOURCES");
+
+		// As OBS does once the scene collection is loaded (SETTINGS/ALSO_SETTINGS become the common settings)
+		ask("{\"t\":\"migrate\"}");
+		if (getenv("LATE_SOURCES")) {
+			make_sources("LATE_SOURCES");
+			ask("{\"t\":\"take_over\"}");
 		}
 
+		if (argc > 4 && std::string(argv[4]) != "-") {
+			obs_data_t *m = obs_data_create();
+			obs_data_set_string(m, "t", "pair");
+			obs_data_set_string(m, "link", argv[4]);
+			ask(obs_data_get_json(m));
+			obs_data_release(m);
+			// Pairing runs asynchronously; wait up to 20 s
+			for (int i = 0; i < 80; i++) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(250));
+				obs_data_t *ov = obs_data_create_from_json(ask("{\"t\":\"overview\"}").c_str());
+				const std::string stage = ov ? obs_data_get_string(ov, "pair_stage") : "";
+				const std::string text = ov ? obs_data_get_string(ov, "pair_text") : "";
+				obs_data_release(ov);
+				if (stage == "idle" && !text.empty()) {
+					printf("Koppeln: %s\n", text.c_str());
+					break;
+				}
+			}
+		}
+
+		// Chat: "Bei YouTube anmelden" is in the FilMaNH window now – ADS_PRESSES signs in with SETTINGS' client
+		if (source_id == "filmanh_chat" && !getenv("ADS_BUTTON") && getenv("ADS_PRESSES")) {
+			const int presses = atoi(getenv("ADS_PRESSES"));
+			const int gap = getenv("ADS_GAP") ? std::max(1, atoi(getenv("ADS_GAP"))) : 2;
+			obs_data_t *cfg = getenv("SETTINGS") ? obs_data_create_from_json(getenv("SETTINGS")) : obs_data_create();
+			for (int i = 0; i < presses; i++) {
+				obs_data_t *m = obs_data_create();
+				obs_data_set_string(m, "t", "yt_login");
+				obs_data_set_string(m, "client_id", obs_data_get_string(cfg, "yt_client_id"));
+				obs_data_set_string(m, "secret", obs_data_get_string(cfg, "yt_client_secret"));
+				obs_data_set_bool(m, "write", obs_data_get_bool(cfg, "yt_write"));
+				ask(obs_data_get_json(m));
+				obs_data_release(m);
+				fprintf(stderr, "Bei YouTube anmelden (%d)\n", i + 1);
+				std::this_thread::sleep_for(std::chrono::seconds(gap));
+			}
+			obs_data_release(cfg);
+			setenv("ADS_PRESSES", "0", 1);
+			obs_data_t *ov = obs_data_create_from_json(ask("{\"t\":\"overview\"}").c_str());
+			printf("YouTube: %s\n", ov ? obs_data_get_string(ov, "yt_text") : "");
+			obs_data_release(ov);
+		}
 		// Give the plugin time for its first poll (tick runs on the graphics thread)
 		std::this_thread::sleep_for(std::chrono::seconds(seconds));
+
+		// WINDOW_MSGS=<file with one JSON message per line>: replies of the FilMaNH window, one per line on stdout
+		if (const char *msgs = getenv("WINDOW_MSGS")) {
+			FILE *f = fopen(msgs, "r");
+			char line[65536];
+			while (window && f && fgets(line, sizeof(line), f))
+				printf("REPLY %s\n", ask(line).c_str());
+			if (f)
+				fclose(f);
+			if (!window)
+				fprintf(stderr, "Fenster-Schnittstelle nicht gefunden\n");
+		}
 
 		obs_properties_t *props = obs_source_properties(source);
 		list_properties(props, 0);
@@ -263,6 +352,8 @@ int main(int argc, char **argv)
 							: source_id == "filmanh_chat" ? "yt_login"
 										      : "sample");
 			obs_set_output_source(0, nullptr);
+			for (obs_source_t *x : extra)
+				obs_source_release(x);
 			if (also)
 				obs_source_release(also);
 			obs_source_release(source);
@@ -327,6 +418,8 @@ int main(int argc, char **argv)
 		}
 
 		obs_set_output_source(0, nullptr);
+		for (obs_source_t *x : extra)
+			obs_source_release(x);
 		if (also)
 			obs_source_release(also);
 		obs_source_release(source);
