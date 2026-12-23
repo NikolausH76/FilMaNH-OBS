@@ -20,3 +20,6 @@ bool model_capture(obs_source_t *source, std::vector<uint8_t> &rgba, uint32_t &w
 // Graphics thread only: the loaded print and the color per filament as drawn (#RRGGBB, empty = unknown).
 bool model_print(obs_source_t *source, std::shared_ptr<const filmanh::Toolpath> &toolpath,
 		 std::vector<std::string> &colors);
+
+// Any thread: every 3D model source plays its finale once (preview button)
+void model_preview_finale();

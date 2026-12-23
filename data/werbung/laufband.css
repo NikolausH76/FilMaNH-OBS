@@ -1,6 +1,12 @@
+/* Numbers as in the FilMaNH videos (JetBrains Mono, OFL: data/design/JetBrainsMono-OFL.txt) */
+@font-face {
+	font-family: "FilMaNH Zahlen";
+	src: url("../design/jetbrains-mono-700.woff2") format("woff2");
+	font-weight: 700;
+}
+
 :root {
-	--grund: rgba(16, 17, 21, 0.86);
-	--rand: rgba(255, 255, 255, 0.09);
+	--deckkraft: 0.86;
 	--textfarbe: #f3f5f8;
 	--leise: #a3aab8;
 	--akzent: #7c9cff;
@@ -23,57 +29,133 @@ body {
 	overflow: hidden;
 }
 
+/* ---------- Band: dark glass with a lit top edge, slides up from the bottom ---------- */
+
 .band {
 	position: absolute;
 	inset: 0;
 	display: flex;
 	align-items: stretch;
-	background: var(--grund);
-	border-top: 1px solid var(--rand);
+	background: linear-gradient(
+		180deg,
+		rgb(22 30 56 / calc(var(--deckkraft) * 0.96)),
+		rgb(8 11 22 / var(--deckkraft))
+	);
 	color: var(--textfarbe);
 	font-size: calc(var(--h) * 0.38);
 	line-height: 1;
 	opacity: 0;
-	transition: opacity 0.8s ease;
+	transform: translateY(105%);
+	transition:
+		transform 0.9s cubic-bezier(0.16, 1, 0.3, 1),
+		opacity 0.5s ease;
 }
 
 .band.an {
 	opacity: 1;
+	transform: none;
 }
+
+/* Lit edge with a glint that runs along it now and then */
+.band::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	height: 1.5px;
+	z-index: 3;
+	background: color-mix(in srgb, var(--akzent) 70%, transparent);
+	box-shadow: 0 0 10px var(--akzent);
+}
+
+.band::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 22%;
+	height: 45%;
+	z-index: 3;
+	pointer-events: none;
+	background:
+		radial-gradient(ellipse 50% 100% at 50% 0, rgba(255, 255, 255, 0.55), transparent 70%) top / 100% 3px no-repeat,
+		radial-gradient(ellipse 50% 100% at 50% 0, color-mix(in srgb, var(--akzent) 30%, transparent), transparent 80%);
+	transform: translateX(-120%);
+	animation: glanz 14s ease-in-out 3s infinite;
+}
+
+@keyframes glanz {
+	0% {
+		transform: translateX(-120%);
+	}
+	22%,
+	100% {
+		transform: translateX(560%);
+	}
+}
+
+/* Sheen on the upper half of the glass */
+.glas {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 55%);
+}
+
+/* ---------- Brand: glass tinted in the accent color, 3D logo ---------- */
 
 .marke {
 	flex: none;
 	display: flex;
 	align-items: center;
-	gap: calc(var(--h) * 0.16);
-	padding: 0 calc(var(--h) * 0.32);
-	font-weight: 700;
+	gap: calc(var(--h) * 0.14);
+	padding: 0 calc(var(--h) * 0.36) 0 calc(var(--h) * 0.18);
+	font-weight: 800;
 	letter-spacing: 0.01em;
-	background: linear-gradient(135deg, var(--akzent), var(--akzent-tief));
+	font-size: calc(var(--h) * 0.4);
+	background: linear-gradient(
+		135deg,
+		color-mix(in srgb, var(--akzent) 34%, rgb(14 20 40 / 0.96)),
+		color-mix(in srgb, var(--akzent-tief) 18%, rgb(8 11 22 / 0.96))
+	);
 	color: #fff;
 	position: relative;
-	z-index: 1;
-	box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35);
+	z-index: 2;
+	box-shadow:
+		10px 0 26px rgba(0, 0, 0, 0.4),
+		inset 0 1px 0 rgba(255, 255, 255, 0.16);
+	transform: translateX(-100%);
+	transition: transform 0.8s cubic-bezier(0.34, 1.45, 0.64, 1) 0.15s;
+}
+
+.band.an .marke {
+	transform: none;
+}
+
+/* Lit right edge */
+.marke::after {
+	content: "";
+	position: absolute;
+	right: 0;
+	top: 0;
+	bottom: 0;
+	width: 1.5px;
+	background: linear-gradient(180deg, var(--akzent), color-mix(in srgb, var(--akzent) 30%, transparent));
+	box-shadow: 0 0 10px var(--akzent);
 }
 
 .marke[hidden] {
 	display: none;
 }
 
-.marke i {
-	width: calc(var(--h) * 0.14);
-	height: calc(var(--h) * 0.14);
-	border-radius: 50%;
-	background: #fff;
-	box-shadow: 0 0 0 calc(var(--h) * 0.05) rgba(255, 255, 255, 0.25);
-	animation: puls 2.4s ease-in-out infinite;
+.marke canvas {
+	flex: none;
+	display: block;
+	filter: drop-shadow(0 calc(var(--h) * 0.04) calc(var(--h) * 0.08) rgba(0, 0, 0, 0.45));
 }
 
-@keyframes puls {
-	50% {
-		box-shadow: 0 0 0 calc(var(--h) * 0.09) rgba(255, 255, 255, 0);
-	}
-}
+/* ---------- Running line ---------- */
 
 .bahn {
 	position: relative;
@@ -99,21 +181,24 @@ body {
 	display: inline-flex;
 	align-items: center;
 	gap: calc(var(--h) * 0.14);
-	padding: 0 calc(var(--h) * 0.42);
+	padding: 0 calc(var(--h) * 0.46);
 	position: relative;
 }
 
+/* Separator: small glowing diamond */
 .eintrag::after {
 	content: "";
 	position: absolute;
-	right: calc(var(--h) * -0.05);
+	right: calc(var(--h) * -0.055);
 	top: 50%;
-	width: calc(var(--h) * 0.1);
-	height: calc(var(--h) * 0.1);
-	margin-top: calc(var(--h) * -0.05);
-	border-radius: 50%;
+	width: calc(var(--h) * 0.11);
+	height: calc(var(--h) * 0.11);
+	margin-top: calc(var(--h) * -0.055);
+	border-radius: calc(var(--h) * 0.02);
+	transform: rotate(45deg);
 	background: var(--akzent);
-	opacity: 0.7;
+	box-shadow: 0 0 calc(var(--h) * 0.12) var(--akzent);
+	opacity: 0.85;
 }
 
 .leise {
@@ -121,8 +206,25 @@ body {
 }
 
 .wert {
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
+	font-weight: 650;
+}
+
+.wert.zahl {
+	font-family: "FilMaNH Zahlen", ui-monospace, "SF Mono", Menlo, monospace;
+	font-weight: 700;
+	font-size: 0.92em;
+	letter-spacing: -0.01em;
+	word-spacing: -0.3em;
+}
+
+/* Spool in the filament color (drawn by laufband.js); the dot is the fallback */
+.spule {
+	flex: none;
+	display: block;
+	width: calc(var(--h) * 0.74);
+	height: calc(var(--h) * 0.74);
+	margin: 0 calc(var(--h) * -0.08);
+	filter: drop-shadow(0 calc(var(--h) * 0.03) calc(var(--h) * 0.05) rgba(0, 0, 0, 0.5));
 }
 
 .farbe {
@@ -135,26 +237,43 @@ body {
 		0 0 0 1px rgba(0, 0, 0, 0.35);
 }
 
+/* ---------- Warnings: glowing glass capsule ---------- */
+
 .eintrag.warnung > .kapsel,
 .eintrag.kritisch > .kapsel {
+	--ton: var(--warnung);
 	display: inline-flex;
 	align-items: center;
 	gap: calc(var(--h) * 0.14);
-	padding: calc(var(--h) * 0.12) calc(var(--h) * 0.26);
+	padding: calc(var(--h) * 0.08) calc(var(--h) * 0.28) calc(var(--h) * 0.08) calc(var(--h) * 0.2);
 	border-radius: 999px;
-	font-weight: 600;
-}
-
-.eintrag.warnung > .kapsel {
-	background: rgba(240, 169, 46, 0.16);
-	border: 1px solid rgba(240, 169, 46, 0.55);
-	color: #ffd38f;
+	font-weight: 650;
+	background: linear-gradient(180deg, color-mix(in srgb, var(--ton) 26%, transparent), color-mix(in srgb, var(--ton) 12%, transparent));
+	border: 1.5px solid color-mix(in srgb, var(--ton) 65%, transparent);
+	box-shadow:
+		0 0 calc(var(--h) * 0.2) color-mix(in srgb, var(--ton) 35%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.14);
+	animation: leuchten 2.6s ease-in-out infinite;
 }
 
 .eintrag.kritisch > .kapsel {
-	background: rgba(226, 85, 97, 0.18);
-	border: 1px solid rgba(226, 85, 97, 0.6);
-	color: #ffb3ba;
+	--ton: var(--kritisch);
+}
+
+@keyframes leuchten {
+	50% {
+		box-shadow:
+			0 0 calc(var(--h) * 0.36) color-mix(in srgb, var(--ton) 60%, transparent),
+			inset 0 1px 0 rgba(255, 255, 255, 0.14);
+	}
+}
+
+.eintrag.warnung > .kapsel {
+	color: #ffd9a0;
+}
+
+.eintrag.kritisch > .kapsel {
+	color: #ffc0c6;
 }
 
 .eintrag.warnung .leise,
@@ -167,6 +286,7 @@ body {
 	flex: none;
 	width: calc(var(--h) * 0.34);
 	height: calc(var(--h) * 0.34);
+	filter: drop-shadow(0 0 calc(var(--h) * 0.08) currentColor);
 }
 
 .eintrag.warnung .dreieck {

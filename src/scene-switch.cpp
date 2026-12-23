@@ -4,7 +4,9 @@
 #include <obs-frontend-api.h>
 #include <obs.h>
 
+#include "finale.h"
 #include "spot-common.h"
+#include "vorhang.h"
 
 #include <atomic>
 #include <cstdlib>
@@ -37,8 +39,13 @@ void switch_task(void *param)
 	} else {
 		obs_source_t *current = obs_frontend_get_current_scene();
 		if (current != target) {
-			blog(LOG_INFO, "[filmanh] Szenenwechsel: „%s“", name->c_str());
-			obs_frontend_set_current_scene(target); // in studio mode this transitions to program
+			// With the curtain the switch happens while it covers the screen (see vorhang.cpp)
+			if (vorhang::wipe_enabled() && vorhang::wipe_to(*name)) {
+				blog(LOG_INFO, "[filmanh] Szenenwechsel mit Vorhang: „%s“", name->c_str());
+			} else {
+				blog(LOG_INFO, "[filmanh] Szenenwechsel: „%s“", name->c_str());
+				obs_frontend_set_current_scene(target); // in studio mode this transitions to program
+			}
 		}
 		obs_source_release(current);
 	}
@@ -129,12 +136,15 @@ void SceneSwitch::update(const filmanh::Snapshot *snap, const SceneSwitchSetting
 		finished_at_.reset();
 		switch_to(st.printing, "Druck läuft");
 	} else if (finished && !any_printing) {
-		finished_at_ = now + std::chrono::milliseconds(st.finished_delay_ms);
+		// The finale (3D rebuild, result card) plays in the printing scene
+		finished_wait_ms_ = finale::enabled() ? std::max<int64_t>(st.finished_delay_ms, finale::kTotalMs)
+						      : st.finished_delay_ms;
+		finished_at_ = now + std::chrono::milliseconds(finished_wait_ms_);
 		scene_changes_at_finish_ = scene_changes.load();
 	}
 	if (finished_at_ && any_printing)
 		finished_at_.reset(); // new print during the delay
-	if (finished_at_ && st.finished_delay_ms == 0) {
+	if (finished_at_ && finished_wait_ms_ == 0) {
 		finished_at_.reset();
 		switch_to(st.finished, "Druck fertig");
 	}

@@ -119,6 +119,7 @@ struct Ads {
 	std::string recent; // last printer that was printing (for "automatic" after the print ends)
 	std::string seen_serial, seen_state, seen_job;
 	std::optional<int64_t> print_start_ms;
+	filmanh::CancelFlag cancel = filmanh::make_cancel();
 	std::future<JobInfo> pending;
 	JobInfo job;
 	bool request_now = true;
@@ -192,7 +193,7 @@ std::string track_print(Ads *a, const filmanh::Snapshot *snap, const filmanh::Pr
 		q.earliest_ms = a->print_start_ms ? *a->print_start_ms : now - kUnknownStartMs;
 		q.job_id = p->current_print() ? p->current_print()->job_id : 0;
 		try {
-			a->pending = std::async(std::launch::async, lookup_job, q);
+			a->pending = std::async(std::launch::async, lookup_job, q, a->cancel);
 		} catch (...) {
 		}
 	}
@@ -788,6 +789,7 @@ void ads_destroy(void *data)
 {
 	auto *a = static_cast<Ads *>(data);
 	a->page.destroy();
+	a->cancel->store(true);
 	if (a->pending.valid())
 		a->pending.wait();
 	delete a;

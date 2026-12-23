@@ -18,7 +18,7 @@ the pictures here show the German version.
 
 ## A finished scene with one click
 
-<img src="docs/bilder/szene.webp" width="100%" alt="Example scene with camera, printer status, 3D model, chat and ticker">
+<img src="docs/bilder/szene-en.webp" width="100%" alt="Example scene with camera, printer status, 3D model, chat and ticker">
 
 Camera, printer status, a 3D model that grows with the print, chat and ticker: **Set up scenes** creates it all. After
 that you can move, resize or leave out any part.
@@ -30,12 +30,20 @@ that you can move, resize or leave out any part.
 When a print starts, the plugin creates the YouTube broadcast with a title, a description and this thumbnail. When the
 print is finished, the stream ends too. Short test prints are skipped.
 
+## A finale for every print
+
+<img src="docs/bilder/finale-en.webp" width="100%" alt="3D model and result card at the end of the print">
+
+During the print, the 3D model grows along and the current layer glows. At the end it builds up once more, and a card
+shows print time, filament, cost and how close the forecast was.
+
 ## Your viewers join in
 
-<img src="docs/bilder/chat.webp" width="100%" alt="YouTube chat and event overlays in their own design">
+<img src="docs/bilder/chat-en.webp" width="100%" alt="YouTube chat, colour poll and Super Chat in the design of the scene">
 
 The YouTube chat runs in the design of your scene. If someone asks `!time` or `!filament`, the plugin answers by itself.
-Print starts, colour changes, Super Chats and new members appear as overlays.
+With `!tip 21:35`, everyone can guess when the print will be done. Print starts, colour changes, Super Chats and new
+members appear as overlays.
 
 ## Everything in one window
 
@@ -102,7 +110,8 @@ source as a PNG, and a generator for test toolpaths.
 ## License
 
 GPL-2.0-or-later, see [LICENSE](LICENSE). OBS plugins link libobs, which is under GPL-2.0. Contains `qrcode.js` by
-Kazuhiko Arase (MIT license, notice in the file).
+Kazuhiko Arase (MIT license, notice in the file) and the font JetBrains Mono (OFL 1.1,
+`data/design/JetBrainsMono-OFL.txt`).
 
 ## Questions and bugs
 

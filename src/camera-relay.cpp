@@ -41,6 +41,7 @@ std::set<int> clients;
 int workers = 0;
 std::map<std::string, std::string> printers; // address id -> serial (OBS logs the address: no serial in it)
 std::map<std::string, std::string> delivered; // serial -> "h264" / "jpeg": what FilMaNH actually sent last
+std::map<std::string, int64_t> arrived;       // serial -> when data last came (steady clock, µs)
 
 bool send_all(int fd, const void *data, size_t size)
 {
@@ -274,7 +275,14 @@ void serve(int fd)
 					pacer = std::make_unique<Pacer>(fd, t.rfind("video/h264", 0) == 0);
 				return started;
 			},
-			[&](const uint8_t *data, size_t size) { return pacer && pacer->push(data, size); }, stopping);
+			[&](const uint8_t *data, size_t size) {
+				{
+					std::lock_guard<std::mutex> lock(m);
+					arrived[serial] = now_us();
+				}
+				return pacer && pacer->push(data, size);
+			},
+			stopping);
 	}
 	if (pacer)
 		pacer->finish();
@@ -378,6 +386,13 @@ std::string url(const std::string &serial)
 		printers[id] = serial;
 	}
 	return "http://127.0.0.1:" + std::to_string(port) + "/" + secret + "/" + id;
+}
+
+int64_t since_data_ms(const std::string &serial)
+{
+	std::lock_guard<std::mutex> lock(m);
+	const auto it = arrived.find(serial);
+	return it == arrived.end() ? -1 : (now_us() - it->second) / 1000;
 }
 
 std::string delivered_type(const std::string &serial)

@@ -398,10 +398,16 @@ function drawElements(el, ov) {
   el.append(c);
 }
 
+// While the mouse button is down nothing is redrawn: the click would get lost with its button
+let pressed = false;
+addEventListener('pointerdown', () => { pressed = true; }, true);
+for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => setTimeout(() => { pressed = false; }, 0), true);
+
 let commonReload = null;
 async function refreshOverview() {
   const ov = await call('overview');
   overview = ov;
+  if (pressed && pages.overview.dyn) return; // drawn with the next refresh
   const page = pages.overview;
   if (!page.dyn) {
     page.el.textContent = '';
@@ -418,7 +424,14 @@ async function refreshOverview() {
       page.dyn[part] = d;
     }
   }
-  const draw = (part, fn) => { const d = page.dyn[part]; d.textContent = ''; fn(d, ov); };
+  // Only what changed is replaced (keeps the keyboard focus on a button)
+  const draw = (part, fn) => {
+    const d = page.dyn[part], fresh = mk('div');
+    fn(fresh, ov);
+    if (fresh.innerHTML === d.drawn) return;
+    d.drawn = fresh.innerHTML;
+    d.replaceChildren(...fresh.childNodes);
+  };
   draw('setup', drawSetupHero);
   draw('conn', drawConnection);
   draw('printers', drawPrinters);

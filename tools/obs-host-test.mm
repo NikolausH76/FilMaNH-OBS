@@ -4,7 +4,7 @@
 //   FILMANH_OBS_PAIRING_FILE=/path/pairing.json \
 //     build/filmanh-obs-host-test build/filmanh-obs.plugin out.png [seconds] [pair-link|-] [source-id]
 //
-// Env: SETTINGS=<json>, WINDOW_MSGS=<file, one message per line>, EXTRA_MODULES=<a.plugin:b.plugin>, FRAMES=n, ACTIVE=1, BACKDROP=r,g,b, ALSO_SOURCE=<id> [ALSO_SETTINGS=<json>], MORE_SOURCES/LATE_SOURCES=<json list>,
+// Env: SETTINGS=<json>, WINDOW_MSGS=<file, one message per line>, EXTRA_MODULES=<a.plugin:b.plugin>, FRAMES=n [FRAME_MS=n], ACTIVE=1, ALSO_ACTIVE=1, BACKDROP=r,g,b, ALSO_SOURCE=<id> [ALSO_SETTINGS=<json>], MORE_SOURCES/LATE_SOURCES=<json list>,
 // ADS_PRESSES=n, ADS_GAP=s, ADS_BUTTON=<name>, FILMANH_TEST_GOLIVE=1|manual=<s>.
 
 #import <CoreGraphics/CoreGraphics.h>
@@ -13,6 +13,7 @@
 
 #include <obs.h>
 #include <graphics/graphics.h>
+#include <util/bmem.h>
 #include <util/platform.h>
 
 #include <cmath>
@@ -135,6 +136,7 @@ static int music_test(obs_source_t *source)
 	obs_source_remove_audio_capture_callback(source, on_audio, &meter);
 	obs_source_release(source);
 	obs_shutdown();
+	printf("Nicht freigegebener Speicher: %ld\n", bnum_allocs());
 	return 0;
 }
 
@@ -156,7 +158,9 @@ int main(int argc, char **argv)
 		}
 		const std::string bundle = argv[1];
 		const int seconds = argc > 3 ? atoi(argv[3]) : 4;
-		NSString *config = [NSTemporaryDirectory() stringByAppendingPathComponent:@"filmanh-obs-host-test"];
+		// CONFIG_DIR: own settings folder per run, so that several tests can run at the same time
+		NSString *config = getenv("CONFIG_DIR") ? @(getenv("CONFIG_DIR"))
+							: [NSTemporaryDirectory() stringByAppendingPathComponent:@"filmanh-obs-host-test"];
 
 		// Every run starts like a first start after the update: the common settings come from the test sources
 		for (NSString *f in @[@"einstellungen.json", @"einstellungen.json.bak", @"einstellungen.json.tmp"])
@@ -240,6 +244,8 @@ int main(int argc, char **argv)
 			obs_data_release(as);
 			if (also)
 				obs_source_inc_showing(also);
+			if (also && getenv("ALSO_ACTIVE"))
+				obs_set_output_source(1, also);
 		}
 
 		// The FilMaNH window's message interface (pairing, window pages)
@@ -352,12 +358,14 @@ int main(int argc, char **argv)
 							: source_id == "filmanh_chat" ? "yt_login"
 										      : "sample");
 			obs_set_output_source(0, nullptr);
+			obs_set_output_source(1, nullptr);
 			for (obs_source_t *x : extra)
 				obs_source_release(x);
 			if (also)
 				obs_source_release(also);
 			obs_source_release(source);
 			obs_shutdown();
+			printf("Nicht freigegebener Speicher: %ld\n", bnum_allocs());
 			return rc;
 		}
 
@@ -367,7 +375,8 @@ int main(int argc, char **argv)
 		const int frames = getenv("FRAMES") ? std::max(1, atoi(getenv("FRAMES"))) : 1;
 		for (int frame = 0; frame < frames && w && h; frame++) {
 			if (frame)
-				std::this_thread::sleep_for(std::chrono::seconds(1));
+				std::this_thread::sleep_for(std::chrono::milliseconds(
+					getenv("FRAME_MS") ? std::max(1, atoi(getenv("FRAME_MS"))) : 1000));
 			std::string out = argv[2];
 			if (frames > 1)
 				out = out.substr(0, out.rfind('.')) + "-" + std::to_string(frame) + ".png";
@@ -418,12 +427,14 @@ int main(int argc, char **argv)
 		}
 
 		obs_set_output_source(0, nullptr);
+		obs_set_output_source(1, nullptr);
 		for (obs_source_t *x : extra)
 			obs_source_release(x);
 		if (also)
 			obs_source_release(also);
 		obs_source_release(source);
 		obs_shutdown();
+		printf("Nicht freigegebener Speicher: %ld\n", bnum_allocs());
 		return ok ? 0 : 1;
 	}
 }

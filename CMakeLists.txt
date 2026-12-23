@@ -18,7 +18,7 @@ if(NOT CMAKE_OSX_ARCHITECTURES)
 endif()
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Mindestversion von OBS 33")
 
-project(filmanh-obs VERSION 0.10.0 LANGUAGES C CXX OBJC OBJCXX)
+project(filmanh-obs VERSION 0.11.0 LANGUAGES C CXX OBJC OBJCXX)
 
 if(NOT APPLE)
   message(FATAL_ERROR "Diese Fassung des Plugins gibt es nur für macOS.")
@@ -72,7 +72,7 @@ add_library(filmanh_core STATIC
 target_include_directories(filmanh_core PUBLIC src)
 target_compile_options(filmanh_core PRIVATE ${COMMON_WARNINGS} -fobjc-arc)
 target_link_libraries(filmanh_core PUBLIC
-  "-framework Foundation" "-framework CoreGraphics" "-framework CoreText")
+  "-framework Foundation" "-framework CoreGraphics" "-framework CoreText" "-framework ImageIO")
 set_target_properties(filmanh_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(filmanh_client STATIC
@@ -94,10 +94,15 @@ if(MUSIC_FILES)
   set_source_files_properties(${MUSIC_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/music")
 endif()
 # Only what the plugin's sources load; the previews and einstellungen.js are for the standalone browser source.
-set(WERBUNG_FILES data/werbung/plugin.html data/werbung/spots.css data/werbung/spots.js data/werbung/qrcode.js
+set(WERBUNG_FILES data/werbung/plugin.html data/werbung/spots.css data/werbung/spots.js data/werbung/qrcode.js data/werbung/drei-d.js
+  data/werbung/uebergang.html data/werbung/uebergang.css data/werbung/uebergang.js
   data/werbung/chat.html data/werbung/chat.css data/werbung/chat.js
   data/werbung/laufband.html data/werbung/laufband.css data/werbung/laufband.js)
 set_source_files_properties(${WERBUNG_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/werbung")
+# 3D parts of the overlays (tools/design/render-3d.py) and the number font (OFL, license next to it)
+file(GLOB DESIGN_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/data/design/*.png"
+  "${CMAKE_SOURCE_DIR}/data/design/*.woff2" "${CMAKE_SOURCE_DIR}/data/design/*.txt")
+set_source_files_properties(${DESIGN_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/design")
 set(WINDOW_FILES data/einstellungen/index.html data/einstellungen/fenster.css data/einstellungen/fenster.js)
 set_source_files_properties(${WINDOW_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/einstellungen")
 
@@ -124,6 +129,8 @@ add_library(filmanh-obs MODULE
   src/pairing-task.mm
   src/werbung-source.h
   src/werbung-source.cpp
+  src/vorhang.h
+  src/vorhang.cpp
   src/werbung-format.h
   src/werbung-format.mm
   src/spot-common.h
@@ -132,6 +139,10 @@ add_library(filmanh-obs MODULE
   src/scene-switch.cpp
   src/ereignis-source.h
   src/ereignis-source.cpp
+  src/finale.cpp
+  src/tippspiel.cpp
+  src/kapitel.cpp
+  src/umfrage.cpp
   src/chat-source.h
   src/chat-source.cpp
   src/laufband-source.h
@@ -168,7 +179,8 @@ add_library(filmanh-obs MODULE
   ${LOCALE_FILES}
   ${EFFECT_FILES}
   ${MUSIC_FILES}
-  ${WERBUNG_FILES})
+  ${WERBUNG_FILES}
+  ${DESIGN_FILES})
 target_compile_options(filmanh-obs PRIVATE ${COMMON_WARNINGS} $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_compile_definitions(filmanh-obs PRIVATE FILMANH_OBS_VERSION="${PROJECT_VERSION}")
 target_link_libraries(filmanh-obs PRIVATE filmanh_client filmanh_core obs_libobs obs_frontend_api

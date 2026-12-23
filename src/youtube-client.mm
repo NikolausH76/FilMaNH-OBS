@@ -1,4 +1,5 @@
 #include "youtube-client.h"
+#include "print-key.h"
 #include "stream-state.h"
 
 #import <AppKit/AppKit.h>
@@ -39,8 +40,11 @@ constexpr int kBroadcastCost = 1; // liveBroadcasts.list
 constexpr int kVideoCost = 1;     // videos.list, channels.list
 constexpr int kLiveCost = 1;      // liveStreams.*, liveBroadcasts.insert/bind/list/delete/transition
 constexpr int kThumbnailCost = 50; // thumbnails.set
+constexpr int kUpdateCost = 50;    // videos.update
 constexpr const char *kStreamTitle = "FilMaNH"; // own persistent stream key
 constexpr auto kOwnChatValid = std::chrono::minutes(30); // prepared broadcast: how long to wait for the stream
+constexpr int64_t kDueAheadMs = 3600 * 1000; // broadcast prepared in Studio: belongs to a stream starting this much earlier
+constexpr int kDiscardTries = 8, kThumbTries = 3, kCloseTries = 3;
 constexpr int kReserve = 100;     // always kept in reserve (search, channel name)
 constexpr double kMinInterval = 3.0;
 constexpr double kMaxInterval = 60.0;
@@ -396,6 +400,7 @@ struct Client::Impl {
 	std::string access_token;
 	std::chrono::steady_clock::time_point access_until{};
 	std::atomic<bool> drop_access{false};
+	std::shared_ptr<std::atomic<bool>> sign_in_given_up; // UI thread only
 
 	std::deque<Message> messages;
 	uint64_t seq = 0;
@@ -406,8 +411,9 @@ struct Client::Impl {
 	int units = 0;
 
 	// Current chat
-	std::string chat_id, video_id, page_token;
+	std::string chat_id, video_id, page_token, chat_title;
 	bool backlog_skipped = false;
+	int64_t last_message_ms = 0; // when YouTube rejects the page token: go on after this message
 	std::chrono::steady_clock::time_point connected_since{};
 
 	NSURLSession *session = nil;
@@ -425,9 +431,36 @@ struct Client::Impl {
 	struct Thumb {
 		std::string video_id, mime;
 		std::vector<uint8_t> data;
+		int tries = 0;
+		std::chrono::steady_clock::time_point at{}; // not before
 	};
 	std::vector<Thumb> thumbs;
-	std::vector<std::string> discards; // unused broadcasts to delete
+	struct Discard {
+		std::string id;
+		int tries = 0;
+		std::chrono::steady_clock::time_point at{};
+	};
+	std::vector<Discard> discards; // unused broadcasts to delete
+	struct GoLive {
+		std::string video_id;
+		int tries = 0;
+		bool other_way = false; // ready -> live/testing refused: try the other way
+		std::chrono::steady_clock::time_point at{};
+	};
+	std::optional<GoLive> go_live_job;
+	struct Chapters {
+		std::string video_id, heading;
+		std::vector<Chapter> list;
+		int64_t fallback_start_ms = 0;
+		int tries = 0;
+		std::chrono::steady_clock::time_point at{};
+	};
+	std::vector<Chapters> chapter_jobs;
+	std::vector<std::string> chapters_done; // videos settled, for take_chapters_done()
+	Poll poll_state;
+	std::string poll_id; // message ID of the open poll
+	int poll_close_tries = 0;
+	std::chrono::steady_clock::time_point poll_retry_at{};
 	// Broadcast prepared by the plugin: its chat is read as soon as OBS streams (no search)
 	std::string own_chat_id, own_video_id, own_title;
 	std::chrono::steady_clock::time_point own_until{};
@@ -470,6 +503,7 @@ struct Client::Impl {
 	void spend(int cost)
 	{
 		const std::string day = pacific_day();
+		int used;
 		{
 			std::lock_guard<std::mutex> lock(m);
 			if (day != quota_day) {
@@ -477,7 +511,7 @@ struct Client::Impl {
 				units = 0;
 			}
 			units += cost;
-			status.units_today = units;
+			used = status.units_today = units;
 		}
 		const std::string file = quota_file();
 		if (file.empty())
@@ -486,7 +520,7 @@ struct Client::Impl {
 					withIntermediateDirectories:YES
 							 attributes:nil
 							      error:nil];
-		NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"day": ns(quota_day), @"units": @(units)}
+		NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"day": ns(day), @"units": @(used)}
 							       options:0
 								 error:nil];
 		[data writeToFile:ns(file) atomically:YES];
@@ -552,9 +586,11 @@ struct Client::Impl {
 				std::lock_guard<std::mutex> lock(m);
 				[tasks removeObject:task];
 			}
-			if (resp) {
+			if (resp && !error) { // (a connection that broke off in the middle also has a response)
 				r.status = resp.statusCode;
 				r.body = data ?: [NSData data];
+				if (r.status == 401)
+					drop_access = true; // no longer accepted: get a new one before the next request
 			} else {
 				r.error = str(error.localizedDescription ?: @"keine Antwort");
 			}
@@ -806,6 +842,7 @@ struct Client::Impl {
 
 	struct Broadcast {
 		std::string id, title, chat_id, status, bound;
+		int64_t scheduled_ms = 0;
 	};
 
 	static Broadcast broadcast_from(NSDictionary *b)
@@ -816,6 +853,7 @@ struct Client::Impl {
 		out.chat_id = text(dict(b, @"snippet"), @"liveChatId");
 		out.status = text(dict(b, @"status"), @"lifeCycleStatus");
 		out.bound = text(dict(b, @"contentDetails"), @"boundStreamId");
+		out.scheduled_ms = parse_time_ms(text(dict(b, @"snippet"), @"scheduledStartTime"));
 		return out;
 	}
 
@@ -840,7 +878,7 @@ struct Client::Impl {
 				if (b.bound != stream.id || b.status == "complete" || b.status == "revoked")
 					continue;
 				const bool ours = !lf.broadcast_id.empty() && b.id == lf.broadcast_id;
-				if (!ours || lf.broadcast_key == key) {
+				if (!ours || filmanh_obs::same_print_key(lf.broadcast_key, key)) {
 					out = b;
 					return true;
 				}
@@ -864,7 +902,7 @@ struct Client::Impl {
 			}
 		}
 		// Created by us but never bound (aborted while binding): reuse it
-		if (!lf.broadcast_id.empty() && lf.broadcast_key == key) {
+		if (!lf.broadcast_id.empty() && filmanh_obs::same_print_key(lf.broadcast_key, key)) {
 			const Response r = api_get("/liveBroadcasts?part=id,snippet,status,contentDetails&id=" +
 							   form_escape(lf.broadcast_id),
 						   access_token);
@@ -930,6 +968,8 @@ struct Client::Impl {
 			return fail(live_error(failed, retry), retry);
 		if (b && b.value().bound == stream->id) {
 			ls.adopted = lf.broadcast_id != b->id;
+			// Prepared in YouTube Studio, possibly without auto-start; one planned for later stays as it is
+			ls.due = b->scheduled_ms <= int64_t(NSDate.date.timeIntervalSince1970 * 1000) + kDueAheadMs;
 			YLOG(LOG_INFO, "%s Übertragung übernommen", ls.adopted ? "vorbereitete" : "eigene");
 		} else {
 			if (!b) {
@@ -988,38 +1028,55 @@ struct Client::Impl {
 		set_live(ls);
 	}
 
+	// Deletes unused broadcasts. Until that has worked the file remembers that the broadcast is ours: otherwise the
+	// next print would take it for one prepared in YouTube Studio and go live with the old title.
 	void run_discards()
 	{
-		std::vector<std::string> list;
+		const auto now = std::chrono::steady_clock::now();
+		std::vector<Discard> list;
 		{
 			std::lock_guard<std::mutex> lock(m);
-			list.swap(discards);
+			for (auto it = discards.begin(); it != discards.end();)
+				if (it->at <= now) {
+					list.push_back(std::move(*it));
+					it = discards.erase(it);
+				} else {
+					++it;
+				}
 		}
-		for (const auto &id : list) {
-			const Response r = api_get("/liveBroadcasts?part=id,status&id=" + form_escape(id), access_token);
-			spend(kLiveCost);
-			std::string status;
-			for (NSDictionary *item in items_of(r))
-				status = broadcast_from(item).status;
-			if (status == "created" || status == "ready") {
-				const Response d = api_send(@"DELETE", "/liveBroadcasts?id=" + form_escape(id), nil);
-				spend(kLiveCost);
-				YLOG(d.status >= 200 && d.status < 300 ? LOG_INFO : LOG_WARNING,
-				     "ungenutzte Übertragung %s (%ld)", d.status >= 200 && d.status < 300 ? "gelöscht" : "nicht gelöscht",
-				     d.status);
-			} else if (!status.empty()) {
-				YLOG(LOG_INFO, "ungenutzte Übertragung bleibt (%s)", status.c_str());
-			}
+		for (auto &job : list) {
 			{
 				std::lock_guard<std::mutex> lock(m);
-				if (own_video_id == id) {
+				if (own_video_id == job.id) {
 					own_chat_id.clear();
 					own_video_id.clear();
 					own_title.clear();
 				}
 			}
+			const Response r = api_get("/liveBroadcasts?part=id,status&id=" + form_escape(job.id), access_token);
+			spend(kLiveCost);
+			if (r.status != 200) {
+				postpone_discard(std::move(job), live_error_text(r));
+				continue;
+			}
+			std::string status;
+			for (NSDictionary *item in items_of(r))
+				status = broadcast_from(item).status;
+			if (status == "created" || status == "ready") {
+				const Response d = api_send(@"DELETE", "/liveBroadcasts?id=" + form_escape(job.id), nil);
+				spend(kLiveCost);
+				if (d.status != 404 && (d.status < 200 || d.status >= 300)) {
+					postpone_discard(std::move(job), live_error_text(d));
+					continue;
+				}
+				YLOG(LOG_INFO, "ungenutzte Übertragung gelöscht");
+			} else if (!status.empty()) {
+				YLOG(LOG_INFO, "ungenutzte Übertragung bleibt (%s)", status.c_str());
+				if (status != "complete" && status != "revoked")
+					continue; // on air after all: still ours
+			}
 			LiveFile lf = load_live();
-			if (lf.broadcast_id == id) {
+			if (lf.broadcast_id == job.id) {
 				lf.broadcast_id.clear();
 				lf.broadcast_key.clear();
 				save_live(lf);
@@ -1027,12 +1084,109 @@ struct Client::Impl {
 		}
 	}
 
+	void postpone_discard(Discard job, const std::string &why)
+	{
+		if (++job.tries >= kDiscardTries) { // the next broadcast's setup clears it away
+			YLOG(LOG_WARNING, "ungenutzte Übertragung nicht gelöscht: %s", why.c_str());
+			return;
+		}
+		job.at = std::chrono::steady_clock::now() + std::chrono::seconds(std::min(15 << job.tries, 600));
+		std::lock_guard<std::mutex> lock(m);
+		discards.push_back(std::move(job));
+	}
+
+	// One step towards live per call: ready -> (testing ->) live. Repeats until live or about two minutes passed.
+	void run_go_live()
+	{
+		constexpr int kTries = 24;
+		GoLive job;
+		{
+			std::lock_guard<std::mutex> lock(m);
+			if (!go_live_job)
+				return;
+			job = *go_live_job;
+		}
+		const auto later = [&](int seconds) {
+			std::lock_guard<std::mutex> lock(m);
+			if (go_live_job && go_live_job->video_id == job.video_id) {
+				go_live_job->tries = job.tries + 1;
+				go_live_job->other_way = job.other_way;
+				go_live_job->at = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+			}
+		};
+		const auto done = [&] {
+			std::lock_guard<std::mutex> lock(m);
+			if (go_live_job && go_live_job->video_id == job.video_id)
+				go_live_job.reset();
+		};
+		if (job.tries >= kTries) {
+			YLOG(LOG_WARNING, "Übertragung nicht live geschaltet – in YouTube Studio „Live gehen“ klicken");
+			{
+				std::lock_guard<std::mutex> lock(m);
+				if (live.video_id == job.video_id)
+					live.go_live_failed = true;
+			}
+			gen++; // once: shows the hint in the window
+			return done();
+		}
+		const Response r =
+			api_get("/liveBroadcasts?part=id,status,contentDetails&id=" + form_escape(job.video_id), access_token);
+		spend(kLiveCost);
+		NSDictionary *item = nil;
+		for (NSDictionary *i in items_of(r))
+			item = i;
+		if (r.status != 200)
+			return later(5);
+		if (!item)
+			return done(); // deleted meanwhile
+		const std::string status = broadcast_from(item).status;
+		if (status == "live" || status == "liveStarting") {
+			YLOG(LOG_INFO, "Übertragung ist live");
+			return done();
+		}
+		if (status == "complete" || status == "revoked")
+			return done();
+		std::string to;
+		if (status == "testing") {
+			to = "live";
+		} else if (status == "ready") {
+			// With a monitor stream YouTube wants "testing" first
+			const bool monitor =
+				boolean(dict(dict(item, @"contentDetails"), @"monitorStream"), @"enableMonitorStream");
+			to = monitor != job.other_way ? "testing" : "live";
+		} else {
+			return later(3); // created, testStarting: not yet
+		}
+		const Response t = api_send(@"POST",
+					    "/liveBroadcasts/transition?broadcastStatus=" + to +
+						    "&part=id,status&id=" + form_escape(job.video_id),
+					    nil);
+		spend(kLiveCost);
+		if (t.status == 200) {
+			YLOG(LOG_INFO, "Übertragung wird %s", to == "live" ? "live geschaltet" : "zum Testen geschaltet");
+			return later(3);
+		}
+		// errorStreamInactive: YouTube doesn't see the video signal yet; try again shortly
+		const std::string reason = t.reason();
+		if (status == "ready" && reason == "invalidTransition")
+			job.other_way = !job.other_way;
+		YLOG(LOG_INFO, "Übertragung noch nicht live (%s)", reason.empty() ? std::to_string(t.status).c_str() : reason.c_str());
+		later(5);
+	}
+
 	void send_thumbnails()
 	{
+		const auto now = std::chrono::steady_clock::now();
 		std::vector<Thumb> list;
 		{
 			std::lock_guard<std::mutex> lock(m);
-			list.swap(thumbs);
+			for (auto it = thumbs.begin(); it != thumbs.end();)
+				if (it->at <= now) {
+					list.push_back(std::move(*it));
+					it = thumbs.erase(it);
+				} else {
+					++it;
+				}
 		}
 		for (auto &th : list) {
 			NSData *data = [NSData dataWithBytes:th.data.data() length:th.data.size()];
@@ -1041,7 +1195,7 @@ struct Client::Impl {
 						     @"Content-Type": ns(th.mime)},
 						   data, 60);
 			spend(kThumbnailCost);
-			bool retry;
+			bool retry = false;
 			const std::string result = r.status == 200 ? "ok" : live_error(r, retry);
 			if (r.status == 200)
 				YLOG(LOG_INFO, "Vorschaubild gesetzt (%zu KB)", th.data.size() / 1024);
@@ -1053,14 +1207,198 @@ struct Client::Impl {
 					live.thumbnail = result;
 			}
 			gen++;
+			if (retry)
+				postpone_thumbnail(std::move(th));
 		}
+	}
+
+	void postpone_thumbnail(Thumb th)
+	{
+		if (++th.tries >= kThumbTries)
+			return;
+		th.at = std::chrono::steady_clock::now() + std::chrono::seconds(th.tries == 1 ? 20 : 60);
+		std::lock_guard<std::mutex> lock(m);
+		// A newer image for the same video wins
+		if (std::none_of(thumbs.begin(), thumbs.end(), [&](const Thumb &t) { return t.video_id == th.video_id; }))
+			thumbs.push_back(std::move(th));
+	}
+
+	void set_video(const std::string &id)
+	{
+		std::lock_guard<std::mutex> lock(m);
+		status.video_id = id;
+	}
+
+	// ---------- Chapters (after the stream) ----------
+
+	static std::string offset_text(int64_t ms)
+	{
+		const int64_t s = ms / 1000;
+		char buf[32];
+		if (s >= 3600)
+			snprintf(buf, sizeof(buf), "%lld:%02lld:%02lld", (long long)(s / 3600), (long long)(s / 60 % 60),
+				 (long long)(s % 60));
+		else
+			snprintf(buf, sizeof(buf), "%lld:%02lld", (long long)(s / 60), (long long)(s % 60));
+		return buf;
+	}
+
+	static int64_t iso_ms(const std::string &iso)
+	{
+		@autoreleasepool {
+			NSISO8601DateFormatter *f = [NSISO8601DateFormatter new];
+			f.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
+			NSDate *d = [f dateFromString:ns(iso)];
+			if (!d) {
+				f.formatOptions = NSISO8601DateFormatWithInternetDateTime;
+				d = [f dateFromString:ns(iso)];
+			}
+			return d ? int64_t(d.timeIntervalSince1970 * 1000) : 0;
+		}
+	}
+
+	// Lines "0:00 Title": first at 0:00, at least 10 s apart (YouTube's rules); empty = fewer than 3
+	static std::string chapter_lines(const std::vector<Chapter> &list, int64_t start)
+	{
+		std::string out;
+		int64_t last = -1;
+		int count = 0;
+		for (const Chapter &c : list) {
+			int64_t off = count == 0 ? 0 : std::max<int64_t>(0, c.at_ms - start);
+			if (count > 0 && off < last + 10000)
+				continue;
+			std::string title = youtube_text(c.title, 80, false);
+			if (title.empty())
+				continue;
+			out += offset_text(off) + " " + title + "\n";
+			last = off;
+			count++;
+		}
+		return count >= 3 ? out : std::string();
+	}
+
+	// Description without our chapter block (heading and its time lines); the user's text around it stays
+	static std::string without_chapters(const std::string &desc, const std::string &heading)
+	{
+		size_t from = 0, at = std::string::npos;
+		while ((at = desc.find(heading + "\n", from)) != std::string::npos) {
+			size_t end = at + heading.size() + 1;
+			int lines = 0;
+			while (end < desc.size() && std::isdigit(static_cast<unsigned char>(desc[end]))) {
+				const size_t nl = desc.find('\n', end), stop = nl == std::string::npos ? desc.size() : nl;
+				const size_t colon = desc.find(':', end);
+				if (colon == std::string::npos || colon > end + 3)
+					break;
+				end = nl == std::string::npos ? stop : nl + 1;
+				lines++;
+			}
+			if ((at == 0 || desc[at - 1] == '\n') && lines > 0) {
+				std::string before = desc.substr(0, at), after = desc.substr(end);
+				while (!before.empty() && before.back() == '\n')
+					before.pop_back();
+				after.erase(0, std::min(after.find_first_not_of('\n'), after.size()));
+				return before + (before.empty() || after.empty() ? "" : "\n\n") + after;
+			}
+			from = at + 1;
+		}
+		return desc;
+	}
+
+	void retry_chapters(Chapters job, const char *why)
+	{
+		if (++job.tries >= 4) { // stays noted (kapitel.cpp): the next OBS start tries again
+			YLOG(LOG_WARNING, "Kapitel nicht geschrieben: %s", why);
+			return;
+		}
+		YLOG(LOG_INFO, "Kapitel: %s – neuer Versuch in 2 min", why);
+		job.at = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+		std::lock_guard<std::mutex> lock(m);
+		// A newer list for the same video wins
+		if (std::none_of(chapter_jobs.begin(), chapter_jobs.end(),
+				 [&](const Chapters &c) { return c.video_id == job.video_id; }))
+			chapter_jobs.push_back(std::move(job));
+	}
+
+	void run_chapters(Chapters job)
+	{
+		auto again = [&](const char *why) { retry_chapters(std::move(job), why); };
+		auto settled = [&] {
+			std::lock_guard<std::mutex> lock(m);
+			chapters_done.push_back(job.video_id);
+		};
+		// 0:00 of the recording is the moment the broadcast went live
+		int64_t start = 0;
+		{
+			const Response r = api_get("/liveBroadcasts?part=id,snippet&id=" + form_escape(job.video_id), access_token);
+			spend(kBroadcastCost);
+			bool retry = false;
+			if (r.status != 200) {
+				const std::string why = live_error(r, retry);
+				if (retry) // all times would be off by the seconds until YouTube went live
+					return again(why.c_str());
+			}
+			id items = r.json()[@"items"];
+			if (r.status == 200 && [items isKindOfClass:NSArray.class] && [items count] > 0)
+				start = iso_ms(text(dict([items firstObject], @"snippet"), @"actualStartTime"));
+		}
+		if (start <= 0)
+			start = job.fallback_start_ms;
+		const std::string lines = chapter_lines(job.list, start);
+		if (lines.empty()) {
+			YLOG(LOG_INFO, "Kapitel: zu wenige Momente im Video");
+			settled();
+			return;
+		}
+		const Response v = api_get("/videos?part=snippet&id=" + form_escape(job.video_id), access_token);
+		spend(kVideoCost);
+		id items = v.json()[@"items"];
+		NSDictionary *snippet =
+			v.status == 200 && [items isKindOfClass:NSArray.class] && [items count] > 0 ? dict([items firstObject], @"snippet") : nil;
+		if (!snippet || text(snippet, @"title").empty())
+			return again(v.status == 200 ? "Video nicht gefunden" : live_error_text(v).c_str());
+		// videos.update replaces the whole snippet: send it back unchanged except the description
+		NSMutableDictionary *s = [snippet mutableCopy];
+		for (NSString *k in @[@"publishedAt", @"channelId", @"thumbnails", @"channelTitle", @"liveBroadcastContent",
+				      @"localized"])
+			[s removeObjectForKey:k];
+		if (!s[@"categoryId"])
+			s[@"categoryId"] = @"28"; // Science & Technology
+		// Written before (stream interrupted, second attempt): replace our block only
+		const std::string desc = without_chapters(text(snippet, @"description"), job.heading);
+		std::string full = desc + (desc.empty() ? "" : "\n\n") + job.heading + "\n" + lines;
+		while (!full.empty() && full.back() == '\n')
+			full.pop_back();
+		const std::string clean = youtube_text(full, 5000, true, 5000);
+		if (clean.size() < full.size() - 8) { // never cut the user's own text
+			YLOG(LOG_WARNING, "Kapitel nicht geschrieben: Beschreibung wäre zu lang");
+			settled();
+			return;
+		}
+		s[@"description"] = ns(clean);
+		const Response u = api_send(@"PUT", "/videos?part=snippet", @{@"id": ns(job.video_id), @"snippet": s});
+		spend(kUpdateCost);
+		if (u.status == 200) {
+			YLOG(LOG_INFO, "Kapitel in die Beschreibung geschrieben");
+			settled();
+			return;
+		}
+		again(live_error_text(u).c_str());
+	}
+
+	std::string live_error_text(const Response &r)
+	{
+		bool retry;
+		return live_error(r, retry);
 	}
 
 	// ---------- Sign-in ----------
 
-	void run_sign_in(std::string client_id, std::string client_secret, bool write)
+	// given_up: the button was clicked again (e.g. the browser window was closed); a new sign-in has taken over
+	void run_sign_in(std::string client_id, std::string client_secret, bool write, std::shared_ptr<std::atomic<bool>> given_up)
 	{
 		auto finish = [&](State s, const std::string &msg) {
+			if (*given_up)
+				return;
 			{
 				std::lock_guard<std::mutex> lock(m);
 				status.message = msg;
@@ -1110,7 +1448,7 @@ struct Client::Impl {
 
 		std::string code, error;
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
-		while (!stopping && code.empty() && error.empty() && std::chrono::steady_clock::now() < deadline) {
+		while (!stopping && !*given_up && code.empty() && error.empty() && std::chrono::steady_clock::now() < deadline) {
 			pollfd p = {sock, POLLIN, 0};
 			if (poll(&p, 1, 250) <= 0)
 				continue;
@@ -1198,6 +1536,7 @@ struct Client::Impl {
 			return;
 		}
 		c.saved_ms = int64_t(NSDate.date.timeIntervalSince1970 * 1000);
+		drop_access = true; // the old sign-in's token may have fewer rights or belong to another channel
 		{
 			std::lock_guard<std::mutex> lock(m);
 			creds = c;
@@ -1215,9 +1554,18 @@ struct Client::Impl {
 		chat_id.clear();
 		video_id.clear();
 		page_token.clear();
+		chat_title.clear();
 		backlog_skipped = false;
+		last_message_ms = 0;
 		std::lock_guard<std::mutex> lock(m);
 		outbox.clear(); // replies belong to the old chat
+		status.video_id.clear();
+		if (poll_state.phase == Poll::Phase::Opening || poll_state.phase == Poll::Phase::Open ||
+		    poll_state.phase == Poll::Phase::Closing) {
+			poll_state.phase = Poll::Phase::Closed; // ends with the chat, votes unknown
+			poll_state.seq++;
+		}
+		poll_id.clear();
 	}
 
 	// Finds the live broadcast and its chat; false = none
@@ -1233,8 +1581,9 @@ struct Client::Impl {
 				NSDictionary *v = [items firstObject];
 				chat_id = text(dict(v, @"liveStreamingDetails"), @"activeLiveChatId");
 				video_id = fixed_video;
-				set_state(chat_id.empty() ? State::Searching : State::Connected,
-					  text(dict(v, @"snippet"), @"title"));
+				set_video(video_id);
+				chat_title = text(dict(v, @"snippet"), @"title");
+				set_state(chat_id.empty() ? State::Searching : State::Connected, chat_title);
 				return !chat_id.empty();
 			}
 			handle_error(r);
@@ -1246,10 +1595,11 @@ struct Client::Impl {
 			if (!own_chat_id.empty() && std::chrono::steady_clock::now() < own_until) {
 				chat_id = own_chat_id;
 				video_id = own_video_id;
-				const std::string title = own_title;
+				status.video_id = video_id; // m is held
+				chat_title = own_title;
 				own_until = std::chrono::steady_clock::time_point::max(); // until the stream ends
 				lock.unlock();
-				set_state(State::Connected, title);
+				set_state(State::Connected, chat_title);
 				YLOG(LOG_INFO, "Chat der eigenen Übertragung verbunden");
 				return true;
 			}
@@ -1265,7 +1615,9 @@ struct Client::Impl {
 				if (!id.empty()) {
 					chat_id = id;
 					video_id = text(b, @"id");
-					set_state(State::Connected, text(dict(b, @"snippet"), @"title"));
+					set_video(video_id);
+					chat_title = text(dict(b, @"snippet"), @"title");
+					set_state(State::Connected, chat_title);
 					YLOG(LOG_INFO, "Chat des laufenden Streams gefunden");
 					return true;
 				}
@@ -1293,6 +1645,9 @@ struct Client::Impl {
 			set_state(State::ChatEnded);
 			return 30;
 		}
+		// Too many requests: says nothing about the chat itself
+		if (reason == "rateLimitExceeded" || reason == "userRequestsExceedRateLimit" || r.status == 429)
+			return 30;
 		if (reason == "liveChatNotFound" || ((r.status == 403 || r.status == 404) && own_chat_active())) {
 			// The prepared chat may be gone too (broadcast deleted): search again
 			forget_own_chat();
@@ -1300,8 +1655,6 @@ struct Client::Impl {
 			set_state(State::Searching);
 			return 15;
 		}
-		if (reason == "rateLimitExceeded")
-			return 30;
 		const std::string detail = !r.error.empty()      ? r.error
 					   : !r.message().empty() ? r.message()
 								  : "HTTP " + std::to_string(r.status);
@@ -1386,6 +1739,13 @@ struct Client::Impl {
 			path += "&pageToken=" + form_escape(page_token);
 		const Response r = api_get(path, access_token);
 		spend(kListCost);
+		if (r.status == 400 && !page_token.empty()) {
+			// No longer valid (e.g. after a long interruption): read on from the last message
+			YLOG(LOG_INFO, "Chat wird neu aufgesetzt (%s)", r.reason().c_str());
+			page_token.clear();
+			backlog_skipped = false;
+			return 5;
+		}
 		if (r.status != 200)
 			return handle_error(r);
 		NSDictionary *j = r.json();
@@ -1404,8 +1764,17 @@ struct Client::Impl {
 		// The first page is the backlog from before connecting: don't show it (no flood of old messages)
 		if (!backlog_skipped) {
 			backlog_skipped = true;
-			fresh.clear();
+			const bool resumed = last_message_ms > 0;
+			if (resumed)
+				std::erase_if(fresh, [this](const Message &msg) { return msg.published_ms <= last_message_ms; });
+			last_message_ms = std::max<int64_t>(last_message_ms, 1);
+			for (const auto &msg : fresh)
+				last_message_ms = std::max(last_message_ms, msg.published_ms);
+			if (!resumed)
+				fresh.clear();
 		}
+		for (const auto &msg : fresh)
+			last_message_ms = std::max(last_message_ms, msg.published_ms);
 		if (!fresh.empty()) {
 			std::lock_guard<std::mutex> lock(m);
 			for (auto &msg : fresh) {
@@ -1419,15 +1788,9 @@ struct Client::Impl {
 			set_state(State::ChatEnded);
 			return 30;
 		}
-		set_state(State::Connected, status_detail());
+		set_state(State::Connected, chat_title);
 		const double server = std::max(0.0, double(integer(j, @"pollingIntervalMillis")) / 1000.0);
 		return server;
-	}
-
-	std::string status_detail()
-	{
-		std::lock_guard<std::mutex> lock(m);
-		return status.detail;
 	}
 
 	// Interval from the quota: spread the remainder evenly over the remaining expected stream time
@@ -1447,6 +1810,93 @@ struct Client::Impl {
 		return hours_left * 3600.0 / (double(left) / kListCost);
 	}
 
+	// ---------- Poll ----------
+
+	void run_poll()
+	{
+		Poll want;
+		std::string msg_id;
+		{
+			std::lock_guard<std::mutex> lock(m);
+			want = poll_state;
+			msg_id = poll_id;
+		}
+		auto set = [&](Poll::Phase phase, const std::vector<PollOption> *votes = nullptr) {
+			std::lock_guard<std::mutex> lock(m);
+			if (poll_state.seq != want.seq)
+				return;
+			poll_state.phase = phase;
+			if (votes)
+				poll_state.options = *votes;
+			poll_state.seq++;
+			gen++;
+		};
+		if (want.phase == Poll::Phase::Opening) {
+			if (units_left() - kReserve < kInsertCost || chat_id.empty())
+				return set(Poll::Phase::Failed);
+			NSMutableArray *options = [NSMutableArray array];
+			for (const PollOption &o : want.options)
+				[options addObject:@{@"optionText": ns(youtube_text(o.text, 35, false))}];
+			NSDictionary *body = @{
+				@"snippet": @{
+					@"liveChatId": ns(chat_id),
+					@"type": @"pollEvent",
+					@"pollDetails": @{@"metadata": @{@"questionText": ns(youtube_text(want.question, 100, false)),
+									  @"options": options}},
+				}
+			};
+			const Response r = api_send(@"POST", "/liveChat/messages?part=snippet", body);
+			spend(kInsertCost);
+			const std::string got = text(r.json(), @"id");
+			if (r.status != 200 || got.empty()) {
+				YLOG(LOG_WARNING, "Umfrage nicht gestartet (%s)", live_error_text(r).c_str());
+				return set(Poll::Phase::Failed);
+			}
+			{
+				std::lock_guard<std::mutex> lock(m);
+				if (poll_state.seq == want.seq)
+					poll_id = got;
+			}
+			YLOG(LOG_INFO, "Umfrage gestartet (%zu Antworten)", want.options.size());
+			return set(Poll::Phase::Open);
+		}
+		if (want.phase != Poll::Phase::Closing || msg_id.empty() || std::chrono::steady_clock::now() < poll_retry_at)
+			return;
+		const Response r = api_send(@"POST",
+					    "/liveChat/messages/transition?id=" + form_escape(msg_id) + "&status=closed&part=snippet",
+					    nil);
+		spend(kInsertCost);
+		bool retry = false;
+		if (r.status != 200)
+			live_error(r, retry);
+		if (retry && poll_close_tries + 1 < kCloseTries) {
+			// Otherwise the poll would stay open in the chat until the stream ends
+			std::lock_guard<std::mutex> lock(m);
+			poll_close_tries++;
+			poll_retry_at = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+			return;
+		}
+		{
+			std::lock_guard<std::mutex> lock(m);
+			poll_id.clear();
+			poll_close_tries = 0;
+			poll_retry_at = {};
+		}
+		std::vector<PollOption> votes = want.options;
+		id list = dict(dict(dict(r.json(), @"snippet"), @"pollDetails"), @"metadata")[@"options"];
+		if (r.status == 200 && [list isKindOfClass:NSArray.class] && [list count] == votes.size()) {
+			for (NSUInteger i = 0; i < votes.size(); i++) {
+				id t = [list[i] isKindOfClass:NSDictionary.class] ? list[i][@"tally"] : nil;
+				if ([t respondsToSelector:@selector(longLongValue)])
+					votes[i].votes = [t longLongValue];
+			}
+			YLOG(LOG_INFO, "Umfrage geschlossen");
+		} else {
+			YLOG(LOG_WARNING, "Umfrage nicht geschlossen (%s)", live_error_text(r).c_str());
+		}
+		set(Poll::Phase::Closed, &votes);
+	}
+
 	void send_outbox()
 	{
 		std::vector<std::string> out;
@@ -1457,8 +1907,6 @@ struct Client::Impl {
 		for (auto &t : out) {
 			if (units_left() - kReserve < kInsertCost || chat_id.empty())
 				break;
-			if (t.size() > 200) // YouTube: at most 200 characters
-				t = str([ns(t) substringToIndex:std::min<NSUInteger>(ns(t).length, 199)]) + "…";
 			NSDictionary *body = @{
 				@"snippet": @{
 					@"liveChatId": ns(chat_id),
@@ -1478,13 +1926,39 @@ struct Client::Impl {
 		}
 	}
 
-	void wait(double seconds)
+	// chat_jobs: a queued reply or poll step ends the wait (not while the chat can't be served: it would spin)
+	void wait(double seconds, bool chat_jobs = true)
 	{
 		std::unique_lock<std::mutex> lock(m);
+		// Going live has its own pace (a step every few seconds), shorter than the chat's
+		auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(int64_t(seconds * 1000));
+		if (go_live_job && go_live_job->at < until)
+			until = std::max(go_live_job->at, std::chrono::steady_clock::now());
+		const auto not_after = [&](std::chrono::steady_clock::time_point at) {
+			if (at < until)
+				until = std::max(at, std::chrono::steady_clock::now());
+		};
+		for (const Chapters &c : chapter_jobs)
+			not_after(c.at);
+		for (const Discard &d : discards)
+			not_after(d.at);
+		for (const Thumb &t : thumbs)
+			not_after(t.at);
+		const auto closing_waits = [this] {
+			return poll_state.phase == Poll::Phase::Closing && std::chrono::steady_clock::now() < poll_retry_at;
+		};
+		if (chat_jobs && closing_waits())
+			not_after(poll_retry_at);
 		// A queued reply only wakes us while a chat is connected (otherwise every wait would end immediately)
-		cv.wait_for(lock, std::chrono::milliseconds(int64_t(seconds * 1000)), [this] {
-			return stopping.load() || (!outbox.empty() && !chat_id.empty()) || live_task.has_value() ||
-			       !thumbs.empty() || !discards.empty();
+		const auto fresh = [](const auto &list) {
+			return std::any_of(list.begin(), list.end(), [](const auto &job) { return job.tries == 0; });
+		};
+		cv.wait_until(lock, until, [&] {
+			const bool poll_due = poll_state.phase == Poll::Phase::Opening ||
+					      (poll_state.phase == Poll::Phase::Closing && !closing_waits());
+			return stopping.load() || (chat_jobs && (!outbox.empty() || poll_due) && !chat_id.empty()) ||
+			       live_task.has_value() ||
+			       fresh(thumbs) || fresh(discards) || (go_live_job && go_live_job->tries == 0);
 		});
 	}
 
@@ -1523,7 +1997,8 @@ struct Client::Impl {
 		while (!stopping) {
 			@autoreleasepool {
 				Config cfg;
-				bool usable, signing, can_write, thumbs_waiting, discards_waiting;
+				bool usable, signing, can_write, thumbs_waiting, discards_waiting, go_live_due;
+				bool chapters_due = false;
 				std::optional<LiveTask> task;
 				{
 					std::lock_guard<std::mutex> lock(m);
@@ -1534,8 +2009,13 @@ struct Client::Impl {
 					status.budget = cfg.budget_units;
 					if (!signing)
 						task.swap(live_task);
-					thumbs_waiting = !thumbs.empty();
-					discards_waiting = !discards.empty();
+					const auto now = std::chrono::steady_clock::now();
+					thumbs_waiting = std::any_of(thumbs.begin(), thumbs.end(), [&](const Thumb &t) { return t.at <= now; });
+					discards_waiting =
+						std::any_of(discards.begin(), discards.end(), [&](const Discard &d) { return d.at <= now; });
+					go_live_due = go_live_job && now >= go_live_job->at;
+					chapters_due = std::any_of(chapter_jobs.begin(), chapter_jobs.end(),
+								   [&](const Chapters &c) { return c.at <= now; });
 				}
 				if (signing) {
 					// Wait only for the sign-in to end; a pending job would wake wait() at once
@@ -1553,18 +2033,71 @@ struct Client::Impl {
 					if (usable && ensure_access()) {
 						run_discards();
 					} else {
-						std::lock_guard<std::mutex> lock(m);
-						discards.clear();
+						std::vector<Discard> list;
+						{
+							std::lock_guard<std::mutex> lock(m);
+							list.swap(discards);
+						}
+						if (usable) // no connection right now; signed out: the next setup clears them away
+							for (auto &d : list)
+								postpone_discard(std::move(d), "keine Verbindung zu Google");
 					}
+					continue;
+				}
+				if (go_live_due && !filmanh_obs::streaming_active()) {
+					// Stream ended meanwhile: never switch an orphaned broadcast live later
+					std::lock_guard<std::mutex> lock(m);
+					go_live_job.reset();
+					continue;
+				}
+				if (go_live_due) {
+					if (usable && ensure_access()) {
+						run_go_live();
+					} else {
+						std::lock_guard<std::mutex> lock(m);
+						go_live_job.reset();
+						YLOG(LOG_WARNING, "Übertragung nicht live geschaltet: nicht angemeldet");
+					}
+					continue;
+				}
+				if (chapters_due) {
+					// Taken out only here: a job due while something else ran first stays queued
+					std::optional<Chapters> job;
+					{
+						std::lock_guard<std::mutex> lock(m);
+						const auto now = std::chrono::steady_clock::now();
+						for (auto it = chapter_jobs.begin(); it != chapter_jobs.end(); ++it)
+							if (it->at <= now) {
+								job = std::move(*it);
+								chapter_jobs.erase(it);
+								break;
+							}
+					}
+					if (!job)
+						continue;
+					if (usable && can_write && ensure_access())
+						run_chapters(std::move(*job));
+					else if (usable && can_write)
+						retry_chapters(std::move(*job), "keine Verbindung zu Google");
+					else
+						YLOG(LOG_WARNING, "Kapitel nicht geschrieben: %s",
+						     usable ? "Anmeldung ohne Schreibrecht" : "nicht angemeldet");
 					continue;
 				}
 				if (thumbs_waiting) {
 					if (usable && ensure_access()) {
 						send_thumbnails();
 					} else {
-						std::lock_guard<std::mutex> lock(m);
-						thumbs.clear();
-						YLOG(LOG_WARNING, "Vorschaubild nicht gesetzt: nicht angemeldet");
+						YLOG(LOG_WARNING, "Vorschaubild nicht gesetzt: %s",
+						     usable ? "keine Verbindung zu Google" : "nicht angemeldet");
+						std::vector<Thumb> list;
+						{
+							std::lock_guard<std::mutex> lock(m);
+							list.swap(thumbs);
+						}
+						if (usable)
+							for (auto &t : list)
+								postpone_thumbnail(std::move(t));
 					}
 					continue;
 				}
@@ -1598,11 +2131,11 @@ struct Client::Impl {
 				}
 				if (units_left() - kReserve < kListCost) {
 					set_state(State::QuotaExhausted);
-					wait(60);
+					wait(60, false);
 					continue;
 				}
 				if (!ensure_access()) {
-					wait(access_token.empty() ? 10 : 1);
+					wait(access_token.empty() ? 10 : 1, false);
 					continue;
 				}
 				State st;
@@ -1627,6 +2160,7 @@ struct Client::Impl {
 						continue;
 					}
 				}
+				run_poll();
 				send_outbox();
 				const double server = poll_chat();
 				const double budget = budget_interval();
@@ -1726,14 +2260,16 @@ void Client::sign_in(const std::string &client_id, const std::string &client_sec
 {
 	{
 		std::lock_guard<std::mutex> lock(impl->m);
-		if (impl->status.state == State::SigningIn || !impl->started)
+		if (!impl->started)
 			return;
 		impl->status.state = State::SigningIn;
 		impl->status.message.clear();
 		impl->gen++;
 	}
-	if (impl->signer.joinable())
-		impl->signer.join();
+	// One still waiting for the browser is given up; the new thread waits for it (this one is the UI thread)
+	if (impl->sign_in_given_up)
+		*impl->sign_in_given_up = true;
+	impl->sign_in_given_up = std::make_shared<std::atomic<bool>>(false);
 	bool write;
 	std::string secret = client_secret;
 	{
@@ -1743,9 +2279,12 @@ void Client::sign_in(const std::string &client_id, const std::string &client_sec
 		if (secret.empty() && impl->creds && impl->creds->client_id == client_id)
 			secret = impl->creds->client_secret;
 	}
-	impl->signer = std::thread([this, client_id, secret, write] {
+	impl->signer = std::thread([this, client_id, secret, write, given_up = impl->sign_in_given_up,
+				    before = std::move(impl->signer)]() mutable {
+		if (before.joinable())
+			before.join();
 		@autoreleasepool {
-			impl->run_sign_in(client_id, secret, write);
+			impl->run_sign_in(client_id, secret, write, given_up);
 		}
 	});
 }
@@ -1839,7 +2378,18 @@ void Client::discard_broadcast(const std::string &video_id)
 		return;
 	{
 		std::lock_guard<std::mutex> lock(impl->m);
-		impl->discards.push_back(video_id);
+		impl->discards.push_back(Impl::Discard{video_id});
+	}
+	impl->cv.notify_all();
+}
+
+void Client::go_live(const std::string &video_id)
+{
+	if (video_id.empty())
+		return;
+	{
+		std::lock_guard<std::mutex> lock(impl->m);
+		impl->go_live_job = Impl::GoLive{video_id};
 	}
 	impl->cv.notify_all();
 }
@@ -1850,9 +2400,85 @@ void Client::set_thumbnail(const std::string &video_id, std::vector<uint8_t> ima
 		return;
 	{
 		std::lock_guard<std::mutex> lock(impl->m);
-		impl->thumbs.push_back(Impl::Thumb{video_id, mime, std::move(image)});
+		impl->thumbs.push_back(Impl::Thumb{video_id, mime, std::move(image), 0, {}});
 	}
 	impl->cv.notify_all();
+}
+
+void Client::set_chapters(const std::string &video_id, std::vector<Chapter> chapters, int64_t fallback_start_ms,
+			  const std::string &heading, int delay_s)
+{
+	if (video_id.empty() || chapters.size() < 3)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(impl->m);
+		Impl::Chapters job{video_id, heading, std::move(chapters), fallback_start_ms, 0,
+				   std::chrono::steady_clock::now() + std::chrono::seconds(delay_s)};
+		std::erase_if(impl->chapter_jobs, [&](const Impl::Chapters &c) { return c.video_id == video_id; });
+		impl->chapter_jobs.push_back(std::move(job));
+	}
+	impl->cv.notify_all();
+}
+
+std::string Client::take_chapters_done()
+{
+	std::lock_guard<std::mutex> lock(impl->m);
+	if (impl->chapters_done.empty())
+		return {};
+	std::string id = std::move(impl->chapters_done.front());
+	impl->chapters_done.erase(impl->chapters_done.begin());
+	return id;
+}
+
+uint64_t Client::start_poll(const std::string &question, const std::vector<std::string> &options)
+{
+	if (options.size() < 2 || options.size() > 4)
+		return 0;
+	uint64_t number;
+	{
+		std::lock_guard<std::mutex> lock(impl->m);
+		const Poll::Phase ph = impl->poll_state.phase;
+		if (impl->status.state != State::Connected || !impl->status.can_write || ph == Poll::Phase::Opening ||
+		    ph == Poll::Phase::Open || ph == Poll::Phase::Closing)
+			return 0;
+		Poll p;
+		p.seq = impl->poll_state.seq + 1;
+		p.phase = Poll::Phase::Opening;
+		p.question = question;
+		for (const std::string &o : options)
+			p.options.push_back({o, -1});
+		number = p.seq;
+		impl->poll_state = std::move(p);
+		impl->poll_close_tries = 0;
+		impl->poll_retry_at = {};
+	}
+	impl->cv.notify_all();
+	return number;
+}
+
+void Client::close_poll()
+{
+	{
+		std::lock_guard<std::mutex> lock(impl->m);
+		if (impl->poll_state.phase != Poll::Phase::Open)
+			return;
+		impl->poll_state.phase = Poll::Phase::Closing;
+		impl->poll_state.seq++;
+	}
+	impl->cv.notify_all();
+}
+
+Poll Client::current_poll() const
+{
+	std::lock_guard<std::mutex> lock(impl->m);
+	return impl->poll_state;
+}
+
+std::string chat_text(const std::string &t)
+{
+	constexpr NSUInteger kMax = 200; // YouTube's limit in characters
+	const std::string whole = youtube_text(t, NSUIntegerMax, false);
+	return ns(whole).length <= kMax ? whole : youtube_text(whole, kMax - 1, false) + "…";
 }
 
 bool Client::send(const std::string &t)
@@ -1861,7 +2487,7 @@ bool Client::send(const std::string &t)
 		std::lock_guard<std::mutex> lock(impl->m);
 		if (impl->status.state != State::Connected || !impl->status.can_write || impl->outbox.size() >= 5)
 			return false;
-		impl->outbox.push_back(t);
+		impl->outbox.push_back(chat_text(t));
 	}
 	impl->cv.notify_all();
 	return true;

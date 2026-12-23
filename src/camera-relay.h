@@ -2,6 +2,7 @@
 // picture from FilMaNH over the paired, pinned HTTPS connection (token and certificate check stay in the plugin).
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace filmanh_obs::camera_relay {
@@ -11,6 +12,8 @@ std::string url(const std::string &serial);
 // What FilMaNH actually delivered for this printer ("h264" / "jpeg", "" = nothing yet). FilMaNH's state names the
 // usual kind, but some printers deliver the other one (the U1 sends video or pictures depending on its firmware).
 std::string delivered_type(const std::string &serial);
+// Milliseconds since picture data last arrived for this printer (-1 = none yet in this OBS run)
+int64_t since_data_ms(const std::string &serial);
 // Module unload: ends all pictures and the relay
 void stop();
 

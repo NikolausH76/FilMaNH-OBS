@@ -66,6 +66,8 @@ struct PrintFilament {
 struct PrintInfo {
 	int64_t job_id = 0; // folder drucke/<job_id>
 	std::string name, state, design_id;
+	// FilMaNH: start and end (ms since 1970; 0 = unknown), duration according to the print file (s; 0 = unknown)
+	int64_t started_ms = 0, ended_ms = 0, prediction_s = 0;
 	bool analyzed = false, booked = false;
 	std::vector<PrintFilament> filaments;
 	std::optional<int> next_layer, next_idx, next_in_min; // next filament change

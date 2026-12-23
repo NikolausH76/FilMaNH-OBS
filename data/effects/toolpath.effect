@@ -1,33 +1,224 @@
-// Toolpath lines: per-vertex colour, optionally mixed towards a tint; output is premultiplied.
+// FilMaNH 3D model. Output is premultiplied.
+// Draw:  lines with per-vertex colour, optionally mixed towards a tint (fallback for very large prints)
+// Tube:  toolpaths as camera-facing ribbons, shaded as round strands with two matcaps baked in Blender
+//        (data/design/matcap-licht.png: diffuse light, matcap-glanz.png: specular light)
+// Hot:   the layer being printed, glowing hot
+// Glow:  soft halo around the hot layer (additive)
+// Ghost: the part still to print as hologram lines (additive), with a slow scan band
+// Plate: dark glass plate fading out to the edges, with a soft contact shadow under the model
+// Grid:  10 mm grid on the plate, fading out with it
 
 uniform float4x4 ViewProj;
-uniform float4 tint; // rgb: tint colour, a: tint amount
+uniform float4 tint; // Draw/Ghost/Grid: rgb colour, a: tint amount (Draw)
 uniform float opacity;
+uniform float3 cam_pos;
+uniform float3 cam_right;
+uniform float3 cam_up;
+uniform float radius;      // half line width (mm)
+uniform float px_size;     // world size of one target pixel at distance 1
+uniform float mirror;      // 1, or -1 for the reflection in the plate
+uniform float fade_height; // the reflection fades out over this height (mm)
+uniform float4 glow;       // rgb: glow colour, a: width factor
+uniform float4 plate_size; // xy: half size of the plate, zw: half size of the model (contact shadow)
+uniform float4 scan;       // x: height of the scan band (mm), y: band width (mm), z: base level, w: unused
+uniform texture2d light_map;
+uniform texture2d gloss_map;
 
-struct VertInOut {
+sampler_state mapSampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+// ---------- Lines ----------
+
+struct LineIn {
 	float4 pos : POSITION;
 	float4 color : COLOR;
 };
 
-VertInOut VSToolpath(VertInOut vert_in)
+struct LineOut {
+	float4 pos : POSITION;
+	float4 color : COLOR;
+	float4 world : TEXCOORD0;
+};
+
+LineOut VSLine(LineIn v)
 {
-	VertInOut vert_out;
-	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
-	vert_out.color = vert_in.color;
-	return vert_out;
+	LineOut o;
+	o.pos = mul(float4(v.pos.xyz, 1.0), ViewProj);
+	o.color = v.color;
+	o.world = float4(v.pos.xyz, 1.0);
+	return o;
 }
 
-float4 PSToolpath(VertInOut vert_in) : TARGET
+float4 PSDraw(LineOut i) : TARGET
 {
-	float3 rgb = lerp(vert_in.color.rgb, tint.rgb, tint.a);
+	float3 rgb = lerp(i.color.rgb, tint.rgb, tint.a);
 	return float4(rgb * opacity, opacity);
+}
+
+float4 PSGhost(LineOut i) : TARGET
+{
+	// Additive hologram; a brighter band slowly runs up the model
+	float d = abs(i.world.z - scan.x);
+	float band = 1.0 - smoothstep(0.0, scan.y, d);
+	float k = opacity * (scan.z + (1.0 - scan.z) * band);
+	return float4(tint.rgb * k, 0.0);
+}
+
+float edge_fade(float2 p)
+{
+	float r = length(p / plate_size.xy);
+	return 1.0 - smoothstep(0.55, 1.0, r);
+}
+
+float4 PSGrid(LineOut i) : TARGET
+{
+	float a = opacity * edge_fade(i.world.xy);
+	return float4(tint.rgb * a, a);
+}
+
+float4 PSPlate(LineOut i) : TARGET
+{
+	float edge = edge_fade(i.world.xy);
+	float shadow = (1.0 - smoothstep(0.15, 1.3, length(i.world.xy / plate_size.zw))) * 0.6;
+	float a = edge * (opacity + (1.0 - opacity) * shadow);
+	// Glass: slightly lighter towards the camera side, a thin bright rim where it fades out
+	float rim = smoothstep(0.5, 0.62, length(i.world.xy / plate_size.xy)) * (1.0 - smoothstep(0.62, 0.8, length(i.world.xy / plate_size.xy)));
+	float3 rgb = float3(0.045, 0.055, 0.085) * (1.0 - shadow) + float3(0.25, 0.33, 0.6) * rim * 0.35;
+	return float4(rgb * a, a);
+}
+
+// ---------- Tubes ----------
+
+struct TubeIn {
+	float4 pos : POSITION;
+	float4 normal : NORMAL; // xyz: direction of the strand, w: side of the ribbon (-1 or 1)
+	float4 color : COLOR;
+};
+
+struct TubeOut {
+	float4 pos : POSITION;
+	float4 color : COLOR;
+	float4 side : TEXCOORD0; // xyz: across the ribbon, w: -1 … 1 across
+	float4 view : TEXCOORD1; // xyz: towards the camera, across the strand; w: height above the plate
+};
+
+TubeOut VSTube(TubeIn v)
+{
+	TubeOut o;
+	float3 p = float3(v.pos.x, v.pos.y, v.pos.z * mirror);
+	float3 t = float3(v.normal.x, v.normal.y, v.normal.z * mirror);
+	float3 to_cam = cam_pos - p;
+	float dist = length(to_cam);
+	float3 vdir = to_cam / dist;
+	float3 s = cross(t, vdir);
+	float sl = length(s);
+	s = sl > 0.0001 ? s / sl : cam_right;
+	float3 n0 = normalize(cross(s, t));
+	n0 = dot(n0, vdir) < 0.0 ? -n0 : n0;
+	// At least about 1.5 target pixels wide, so thin strands far away do not break up
+	float w = max(radius * glow.a, px_size * dist * 0.75 * glow.a);
+	o.pos = mul(float4(p + s * (w * v.normal.w), 1.0), ViewProj);
+	o.color = v.color;
+	o.side = float4(s, v.normal.w);
+	o.view = float4(n0, v.pos.z);
+	return o;
+}
+
+float3 strand_normal(TubeOut i)
+{
+	float a = clamp(i.side.w, -1.0, 1.0);
+	return normalize(i.side.xyz * a + i.view.xyz * sqrt(saturate(1.0 - a * a)));
+}
+
+float4 PSTube(TubeOut i) : TARGET
+{
+	float3 n = strand_normal(i);
+	float2 uv = float2(dot(n, cam_right), -dot(n, cam_up)) * 0.47 + 0.5;
+	float3 lit = light_map.Sample(mapSampler, uv).rgb;
+	float3 spec = gloss_map.Sample(mapSampler, uv).rgb;
+	float3 rgb = i.color.rgb * (lit * lit * 1.25) + spec * 0.85;
+	float f = mirror < 0.0 ? saturate(1.0 - i.view.w / fade_height) : 1.0;
+	float a = opacity * f * f;
+	return float4(rgb * a, a);
+}
+
+float4 PSHot(TubeOut i) : TARGET
+{
+	float a = clamp(i.side.w, -1.0, 1.0);
+	float core = 1.0 - a * a;
+	float3 rgb = lerp(glow.rgb, float3(1.0, 0.93, 0.8), core * 0.55);
+	return float4(rgb * opacity, opacity);
+}
+
+float4 PSGlow(TubeOut i) : TARGET
+{
+	float a = i.side.w;
+	float k = exp(-a * a * 3.5) * opacity;
+	return float4(glow.rgb * k, 0.0);
 }
 
 technique Draw
 {
 	pass
 	{
-		vertex_shader = VSToolpath(vert_in);
-		pixel_shader  = PSToolpath(vert_in);
+		vertex_shader = VSLine(v);
+		pixel_shader  = PSDraw(i);
+	}
+}
+
+technique Ghost
+{
+	pass
+	{
+		vertex_shader = VSLine(v);
+		pixel_shader  = PSGhost(i);
+	}
+}
+
+technique Grid
+{
+	pass
+	{
+		vertex_shader = VSLine(v);
+		pixel_shader  = PSGrid(i);
+	}
+}
+
+technique Plate
+{
+	pass
+	{
+		vertex_shader = VSLine(v);
+		pixel_shader  = PSPlate(i);
+	}
+}
+
+technique Tube
+{
+	pass
+	{
+		vertex_shader = VSTube(v);
+		pixel_shader  = PSTube(i);
+	}
+}
+
+technique Hot
+{
+	pass
+	{
+		vertex_shader = VSTube(v);
+		pixel_shader  = PSHot(i);
+	}
+}
+
+technique Glow
+{
+	pass
+	{
+		vertex_shader = VSTube(v);
+		pixel_shader  = PSGlow(i);
 	}
 }

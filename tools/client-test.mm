@@ -73,6 +73,7 @@ int main(int argc, char **argv)
 			return 2;
 		}
 		std::string cmd = argv[1];
+		setvbuf(stdout, nullptr, _IOLBF, 0); // also when a test reads the output
 
 		if (cmd == "probe" && argc >= 5) {
 			ProbeResult r = probe(argv[2], atoi(argv[3]), argv[4]);

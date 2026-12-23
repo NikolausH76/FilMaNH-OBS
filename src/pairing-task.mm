@@ -178,6 +178,11 @@ void cancel_confirmation()
 
 void set_pairing_message(const std::string &text, obs_text_info_type type)
 {
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (state.stage == PairStage::Running)
+			return; // the running pairing reports its own result
+	}
 	finish(text, type);
 }
 

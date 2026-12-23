@@ -152,7 +152,21 @@ def handler(mock):
                 self.send_header("Content-Type", PRINT_FILES[m.group(2)][1])
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
-                self.wfile.write(raw)
+                if mock.file_break > 0:  # the connection breaks off halfway
+                    mock.file_break -= 1
+                    self.wfile.write(raw[:len(raw) // 2])
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return self.connection.close()
+                if not mock.file_rate:
+                    self.wfile.write(raw)
+                    return
+                try:  # slow Wi-Fi
+                    for i in range(0, len(raw), mock.file_rate * 100):
+                        self.wfile.write(raw[i:i + mock.file_rate * 100])
+                        time.sleep(0.1)
+                except OSError:
+                    print("Datei abgebrochen", flush=True)
                 return
             m = re.fullmatch(r"/v1/station/camera/([A-Za-z0-9_-]+)", self.path)
             if m:
@@ -275,6 +289,9 @@ def main():
     ap.add_argument("--camera-url", default=None, help="echtes Kamerabild statt Testbild (Art wie --camera)")
     ap.add_argument("--camera-named", choices=["h264", "jpeg"], default=None,
                     help="im Stand gemeldete Art, wenn sie von der gelieferten abweicht (wie der U1)")
+    ap.add_argument("--file-rate", type=int, default=0, help="Druckdateien nur so schnell (KB/s)")
+    ap.add_argument("--file-break", type=int, default=0, help="so viele Druckdateien brechen auf halbem Weg ab")
+    ap.add_argument("--token", default=None, help="dieses Gerät ist schon gekoppelt")
     args = ap.parse_args()
 
     cert, key, fingerprint = certificate()
@@ -285,6 +302,9 @@ def main():
         sys.exit("--pause-after muss nach --start-after liegen")
     mock.swap_after, mock.pause_after, mock.resume_after = args.swap_after, args.pause_after, args.resume_after
     mock.files_dir = args.files_dir
+    mock.file_rate, mock.file_break = args.file_rate, args.file_break
+    if args.token:
+        mock.tokens.add(args.token)
     mock.camera, mock.camera_opens, mock.camera_named = args.camera, 0, args.camera_named
     mock.burst, mock.camera_url, mock.computer = args.burst, args.camera_url, args.computer
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -295,7 +315,7 @@ def main():
 
     link = (f"filmanh://pair?v=1&n={quote(args.computer)}&h=127.0.0.1&p={args.port}"
             f"&f={fingerprint}&s={mock.secret}")
-    print(f"Mock-FilMaNH auf https://127.0.0.1:{args.port}", flush=True)
+    print(f"Mock-FilMaNH auf https://127.0.0.1:{args.port} Fingerabdruck {fingerprint}", flush=True)
     print(f"Kopplungs-Link (10 min, einmal):\n{link}", flush=True)
     try:
         server.serve_forever()

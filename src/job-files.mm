@@ -1,8 +1,10 @@
 #import <Foundation/Foundation.h>
 
 #include "job-files.h"
+#include "cancel.h"
 #include "filmanh-client.h"
 #include "toolpath.h"
+#include "utf8.h"
 
 #include <obs-module.h>
 
@@ -15,6 +17,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <mutex>
@@ -213,25 +216,28 @@ namespace {
 
 constexpr int kKeepRemoteJobs = 3;
 constexpr auto kRetryFailed = std::chrono::seconds(30);
+constexpr int64_t kSameStartMs = 60 * 1000;
+constexpr const char *kIdentityFile = "druck.txt";
 
 struct RemoteFile {
 	const char *api;  // name in /v1/print/<id>/<name>
 	const char *file; // name in the print folder
 	size_t max_bytes;
+	std::timed_mutex busy; // one download at a time (several sources ask for the same print at once)
 };
-constexpr RemoteFile kRemoteFiles[] = {
-	{"toolpath", "3d.bin", 256u << 20},
-	{"layers", "schichten.json", 64u << 20},
-	{"image", "bild.png", 16u << 20},
+RemoteFile remote_files[] = {
+	{"toolpath", "3d.bin", 256u << 20, {}},
+	{"layers", "schichten.json", 64u << 20, {}},
+	{"image", "bild.png", 16u << 20, {}},
 };
 
-std::mutex remote_mutex; // serializes downloads (several sources ask for the same print at once)
+std::mutex remote_mutex; // guards the folders' identity and remote_failed; never held during a download
 std::map<std::string, std::chrono::steady_clock::time_point> remote_failed;
 
 bool is_file(const std::string &path)
 {
 	struct stat st {};
-	return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+	return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
 std::string remote_root()
@@ -244,15 +250,44 @@ std::string remote_root()
 	return out;
 }
 
-// Files FilMaNH offers for this print (`print.files` in /v1/state)
-std::vector<std::string> offered_files(int64_t job_id)
+// FilMaNH's own folder, if the connection goes to FilMaNH on this Mac. Paired with a station or another computer, the
+// folders here belong to other prints with the same numbers.
+std::string local_root()
 {
-	std::vector<std::string> out;
+	return Client::shared().on_this_mac() ? filmanh_jobs_dir() : std::string();
+}
+
+struct Offer {
+	std::vector<std::string> files; // `print.files` in /v1/state
+	int64_t started_ms = 0;
+	bool known = false; // the print is part of the current state
+};
+
+Offer offer_of(int64_t job_id)
+{
+	Offer out;
 	if (const auto snap = Client::shared().snapshot())
 		for (const auto &p : snap->printers)
-			if (p.print && p.print->job_id == job_id)
-				out = p.print->files;
+			if (p.print && p.print->job_id == job_id) {
+				out.files = p.print->files;
+				out.started_ms = p.print->started_ms;
+				out.known = true;
+			}
 	return out;
+}
+
+// Which print a fetched folder holds: "<FilMaNH> <start>". FilMaNH reuses the number of a deleted last print, and
+// another FilMaNH has prints with the same numbers.
+bool same_print(const std::string &dir, const std::string &filmanh, int64_t started_ms)
+{
+	FILE *f = std::fopen((dir + "/" + kIdentityFile).c_str(), "r");
+	if (!f)
+		return false;
+	char id[65] = "";
+	long long started = 0;
+	const bool ok = std::fscanf(f, "%64s %lld", id, &started) == 2;
+	std::fclose(f);
+	return ok && filmanh == id && std::llabs(started - (long long)started_ms) <= kSameStartMs;
 }
 
 void prune_remote(const std::string &root, const std::string &keep)
@@ -275,40 +310,76 @@ void prune_remote(const std::string &root, const std::string &keep)
 	}
 }
 
-// Print folder filled through the API (FilMaNH on another computer): downloads what FilMaNH offers and is missing
-std::string remote_job_dir(int64_t job_id)
+// Folder for a print's files fetched through the API. Files of another print with the same number are thrown away.
+// Empty if there is nothing to be had.
+std::string remote_job_dir(int64_t job_id, const Offer &offer)
 {
-	const std::string root = remote_root();
-	if (root.empty() || job_id <= 0)
+	const std::string root = remote_root(), filmanh = Client::shared().pairing_id();
+	if (root.empty() || job_id <= 0 || filmanh.empty() || !offer.known)
 		return {};
 	const std::string dir = root + "/" + std::to_string(job_id);
-	const auto offered = offered_files(job_id);
 	std::lock_guard<std::mutex> lock(remote_mutex);
-	for (const auto &rf : kRemoteFiles) {
-		const std::string path = dir + "/" + rf.file;
-		if (is_file(path) || std::find(offered.begin(), offered.end(), rf.api) == offered.end())
-			continue;
-		const std::string key = std::to_string(job_id) + "/" + rf.api;
-		const auto now = std::chrono::steady_clock::now();
-		if (auto it = remote_failed.find(key); it != remote_failed.end() && now - it->second < kRetryFailed)
-			continue;
-		const auto bytes = Client::shared().fetch_print_file(job_id, rf.api, rf.max_bytes);
-		if (!bytes) {
-			remote_failed[key] = now;
-			continue;
-		}
-		remote_failed.erase(key);
-		@autoreleasepool {
-			[NSFileManager.defaultManager createDirectoryAtPath:ns(dir)
-						withIntermediateDirectories:YES
-								 attributes:nil
-								      error:nil];
-			NSData *data = [NSData dataWithBytes:bytes->data() length:bytes->size()];
-			[data writeToFile:ns(path) atomically:YES];
-		}
-		prune_remote(root, dir);
+	if (same_print(dir, filmanh, offer.started_ms))
+		return dir;
+	@autoreleasepool {
+		NSFileManager *fm = NSFileManager.defaultManager;
+		[fm removeItemAtPath:ns(dir) error:nil];
+		[fm createDirectoryAtPath:ns(dir) withIntermediateDirectories:YES attributes:nil error:nil];
+		NSString *id_text = [NSString stringWithFormat:@"%s %lld\n", filmanh.c_str(), (long long)offer.started_ms];
+		if (![id_text writeToFile:ns(dir + "/" + kIdentityFile) atomically:YES encoding:NSUTF8StringEncoding error:nil])
+			return {};
 	}
+	std::erase_if(remote_failed, [&](const auto &e) { return e.first.rfind(std::to_string(job_id) + "/", 0) == 0; });
+	prune_remote(root, dir);
 	return dir;
+}
+
+// Path of one file of a print, fetched from FilMaNH if it is not here yet; empty if FilMaNH does not offer it.
+// Blocking; ends early inside a CancelScope.
+std::string remote_file(int64_t job_id, const std::string &file)
+{
+	RemoteFile *rf = nullptr;
+	for (auto &r : remote_files)
+		if (file == r.file)
+			rf = &r;
+	if (!rf)
+		return {};
+	while (!rf->busy.try_lock_for(std::chrono::milliseconds(100)))
+		if (cancelled())
+			return {};
+	std::lock_guard<std::timed_mutex> busy(rf->busy, std::adopt_lock);
+	const Offer offer = offer_of(job_id);
+	const std::string dir = remote_job_dir(job_id, offer);
+	if (dir.empty())
+		return {};
+	const std::string path = dir + "/" + file;
+	if (is_file(path))
+		return path;
+	if (std::find(offer.files.begin(), offer.files.end(), rf->api) == offer.files.end())
+		return {};
+	const std::string key = std::to_string(job_id) + "/" + rf->api;
+	{
+		std::lock_guard<std::mutex> lock(remote_mutex);
+		if (auto it = remote_failed.find(key);
+		    it != remote_failed.end() && std::chrono::steady_clock::now() - it->second < kRetryFailed)
+			return {};
+	}
+	const auto bytes = Client::shared().fetch_print_file(job_id, rf->api, rf->max_bytes);
+	if (cancelled())
+		return {};
+	std::lock_guard<std::mutex> lock(remote_mutex);
+	bool ok = false;
+	// Meanwhile a new print with the same number, or paired with another FilMaNH: not this print's file
+	if (bytes && same_print(dir, Client::shared().pairing_id(), offer.started_ms))
+		@autoreleasepool {
+			NSData *data = [NSData dataWithBytes:bytes->data() length:bytes->size()];
+			ok = [data writeToFile:ns(path) atomically:YES];
+		}
+	if (ok)
+		remote_failed.erase(key);
+	else
+		remote_failed[key] = std::chrono::steady_clock::now();
+	return ok ? path : std::string();
 }
 
 } // namespace
@@ -317,11 +388,12 @@ std::string job_file_path(int64_t job_id, const std::string &file)
 {
 	if (job_id <= 0)
 		return {};
-	const std::string local = filmanh_jobs_dir() + "/" + std::to_string(job_id) + "/" + file;
-	if (is_file(local))
-		return local;
-	const std::string dir = remote_job_dir(job_id);
-	return !dir.empty() && is_file(dir + "/" + file) ? dir + "/" + file : std::string();
+	if (const std::string root = local_root(); !root.empty()) {
+		const std::string local = root + "/" + std::to_string(job_id) + "/" + file;
+		if (is_file(local))
+			return local;
+	}
+	return remote_file(job_id, file);
 }
 
 std::optional<JobFile> find_job_file(const JobQuery &q)
@@ -329,14 +401,19 @@ std::optional<JobFile> find_job_file(const JobQuery &q)
 	@autoreleasepool {
 		if (q.total_layers <= 0)
 			return std::nullopt;
-		std::string root = filmanh_jobs_dir();
+		std::string root = local_root();
 		// Known job id: only this folder; if its file is missing, return nothing rather than an older file. Not on
 		// this Mac: the copy fetched from FilMaNH.
-		if (q.job_id > 0 && !is_file(root + "/" + std::to_string(q.job_id) + "/3d.bin")) {
-			const std::string remote = remote_job_dir(q.job_id);
-			if (!remote.empty())
-				root = remote.substr(0, remote.rfind('/'));
+		if (q.job_id > 0 && (root.empty() || !is_file(root + "/" + std::to_string(q.job_id) + "/3d.bin"))) {
+			remote_file(q.job_id, "schichten.json"); // small, first
+			const std::string remote = remote_file(q.job_id, "3d.bin");
+			if (remote.empty())
+				return std::nullopt;
+			root = remote.substr(0, remote.rfind('/'));
+			root = root.substr(0, root.rfind('/'));
 		}
+		if (root.empty())
+			return std::nullopt;
 		NSArray<NSString *> *names =
 			q.job_id > 0 ? @[ ns(std::to_string(q.job_id)) ]
 				     : [NSFileManager.defaultManager contentsOfDirectoryAtPath:ns(root) error:nil];
@@ -394,7 +471,7 @@ std::vector<SliceFilament> slice_filaments(const std::string &job_dir)
 				std::transform(f.color.begin(), f.color.end(), f.color.begin(),
 					       [](unsigned char ch) { return std::toupper(ch); });
 			}
-			f.material = utf8([el attributeForName:@"type"].stringValue).substr(0, 32);
+			f.material = cut_utf8(utf8([el attributeForName:@"type"].stringValue), 32);
 			const double g = [el attributeForName:@"used_g"].stringValue.doubleValue;
 			f.used_g = std::isfinite(g) && g > 0 && g < 1e6 ? g : 0;
 		}
@@ -445,6 +522,12 @@ LayerTable read_layer_table(const std::string &job_dir)
 			width = std::max(width, r.size());
 		if (cum.empty() || width == 0)
 			return out;
+		out.model_mm = cum.back();
+		out.model_mm.resize(width, 0.f);
+		out.flush_mm.assign(width, 0.f);
+		if (!flush.empty())
+			for (size_t f = 0; f < flush.back().size() && f < width; f++)
+				out.flush_mm[f] = flush.back()[f];
 		for (size_t i = 0; i < cum.size(); i++) {
 			cum[i].resize(width, 0.f);
 			if (i < flush.size())

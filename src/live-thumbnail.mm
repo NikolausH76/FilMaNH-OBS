@@ -679,6 +679,7 @@ void LiveThumbnail::begin(const std::string &serial, const std::string &video_id
 	obs_data_set_bool(s, "smooth", true);
 	obs_data_set_bool(s, "complete", true);
 	obs_data_set_bool(s, "fit", true);
+	obs_data_set_bool(s, "closeup", false); // always the whole model
 	model_ = obs_source_create_private("filmanh_model_3d", "FilMaNH Vorschaubild", s);
 	obs_data_release(s);
 	if (model_)
@@ -704,9 +705,16 @@ void LiveThumbnail::release()
 void LiveThumbnail::cancel()
 {
 	release();
-	// Let a running upload finish before OBS exits (it only encodes and queues the image, so this is short).
+	end_upload();
+}
+
+void LiveThumbnail::end_upload()
+{
+	// Apart from a download the task only encodes and queues the image, so this is short
+	cancel_->store(true);
 	if (upload_.valid())
 		upload_.wait();
+	cancel_ = filmanh::make_cancel();
 }
 
 void LiveThumbnail::tick(float seconds)
@@ -765,9 +773,12 @@ void LiveThumbnail::tick(float seconds)
 	auto facts = std::make_shared<Facts>(gather(serial_));
 	release();
 	try {
-		upload_ = std::async(std::launch::async, [id, job, logo, facts] {
+		upload_ = std::async(std::launch::async, [id, job, logo, facts, flag = cancel_] {
 			@autoreleasepool {
+				filmanh::CancelScope scope(flag);
 				const std::string path = job > 0 ? filmanh::job_file_path(job, "bild.png") : std::string();
+				if (filmanh::cancelled())
+					return;
 				CGImageRef img = nullptr;
 				if (!path.empty()) {
 					NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
@@ -790,8 +801,7 @@ void LiveThumbnail::tick(float seconds)
 LiveThumbnail::~LiveThumbnail()
 {
 	// auto_live_unload releases the source before OBS exits; only wait for the upload here.
-	if (upload_.valid())
-		upload_.wait();
+	end_upload();
 }
 
 } // namespace filmanh_obs

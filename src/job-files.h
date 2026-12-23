@@ -61,6 +61,8 @@ struct LayerChange {
 struct LayerTable {
 	std::vector<std::vector<float>> cum; // [layer, 0-based][filament]: mm up to and including this layer
 	std::vector<LayerChange> changes;    // in print order
+	std::vector<float> flush_mm;         // [filament]: flushed in total (purging between colors)
+	std::vector<float> model_mm;         // [filament]: extruded in total without flushing (object and tower)
 	bool empty() const { return cum.empty(); }
 };
 

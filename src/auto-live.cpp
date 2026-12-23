@@ -6,8 +6,10 @@
 #include <util/platform.h>
 
 #include "filmanh-client.h"
+#include "kapitel.h"
 #include "live-thumbnail.h"
 #include "notice-window.h"
+#include "print-key.h"
 #include "source-common.h"
 #include "spot-common.h"
 #include "stream-state.h"
@@ -85,6 +87,7 @@ struct Run {
 	int64_t printing_since = 0;
 	uint64_t ticket = 0;
 	bool manual = false;
+	std::string nudge; // video to switch live once the stream runs: YouTube may not do it by itself
 	int64_t since = 0, retry_at = 0;
 	int64_t failed_signed_in = 0; // sign-in time at the failure; a new sign-in retries immediately
 	bool was_streaming = false;
@@ -141,7 +144,8 @@ std::string strip_brand(const std::string &model)
 std::string print_key(const filmanh::Printer &p)
 {
 	if (const filmanh::PrintInfo *pr = p.current_print(); pr && pr->job_id > 0)
-		return p.serial + "#" + std::to_string(pr->job_id);
+		return p.serial + "#" + std::to_string(pr->job_id) +
+		       (pr->started_ms > 0 ? "@" + std::to_string(pr->started_ms) : std::string());
 	return p.serial + ":" + p.job;
 }
 
@@ -502,6 +506,7 @@ void tick(void *, float seconds)
 		p = cfg.serial.empty() ? snap->pick("", run.auto_serial) : snap->find(cfg.serial);
 	if (cfg.serial.empty() && p && p->connected && p->printing())
 		run.auto_serial = p->serial;
+	kapitel::tick(p && p->connected ? p : nullptr, streaming_active());
 	bool printing = run.was_printing;
 	std::string key = run.seen_key;
 	if (p && p->connected) {
@@ -510,7 +515,7 @@ void tick(void *, float seconds)
 			key = print_key(*p);
 			// New print: start observed or a different job ID (not the switch from file name to job ID)
 			const bool both_numbered = numbered(key) && numbered(run.seen_key);
-			if (!run.was_printing || (both_numbered && key != run.seen_key)) {
+			if (!run.was_printing || (both_numbered && !same_print_key(key, run.seen_key))) {
 				run.print_run++;
 				run.printing_since = now;
 			}
@@ -572,7 +577,7 @@ void tick(void *, float seconds)
 			return;
 		}
 		const bool handled = printing && (run.handled_run == run.print_run ||
-						  (numbered(key) && (key == run.handled_key || key == run.stopped_key)));
+						  (numbered(key) && (same_print_key(key, run.handled_key) || same_print_key(key, run.stopped_key))));
 		{
 			bool changed;
 			{
@@ -641,6 +646,7 @@ void tick(void *, float seconds)
 		if (key_matches == 2) {
 			blog(LOG_INFO, "[filmanh] Automatisch live: Stream von Hand läuft nicht über den Schlüssel „FilMaNH“ – "
 				       "keine Übertragung eingerichtet");
+			discard_unused(run.ticket); // prepared before the stream was started by hand
 			run.phase = Phase::Idle;
 			return;
 		}
@@ -685,9 +691,18 @@ void tick(void *, float seconds)
 		if (ls.job != youtube::LiveJob::Ready || !ls.target)
 			return;
 		run.retrying = false;
+		run.nudge = ls.adopted && ls.due ? ls.video_id : std::string();
 		if (run.manual) {
+			// The stream was already running when the broadcast was bound: YouTube won't start it by itself
+			yt.go_live(ls.video_id);
 			run.phase = Phase::Live;
 			show(Phase::Live, {}, ls.title);
+		} else if (streaming) {
+			// Started by hand while YouTube was still setting up: from here on like any stream started by hand
+			// (own key? then switch the broadcast live, YouTube doesn't do it for a stream already running)
+			run.phase = Phase::Checking;
+			run.check_started = now;
+			key_matches = 0;
 		} else {
 			queue_start(*ls.target, true);
 			run.phase = Phase::Starting;
@@ -705,6 +720,9 @@ void tick(void *, float seconds)
 			run.phase = Phase::Live;
 			show(Phase::Live, {}, yt.live_status().title);
 			blog(LOG_INFO, "[filmanh] Automatisch live: Stream läuft");
+			if (!run.nudge.empty())
+				yt.go_live(run.nudge); // prepared in Studio, perhaps without auto-start
+			run.nudge.clear();
 		} else if (now - run.since > kStartTimeoutMs) {
 			// OBS didn't start (it shows the reason itself); don't retry for this print
 			discard_unused(run.ticket);
@@ -1039,6 +1057,8 @@ AutoLiveInfo auto_live_info(const AutoLiveSettings &st)
 		case Phase::Live: {
 			line(fill(T("AutoLive.State.Live"), {{"title", s.title}}), 0);
 			const youtube::LiveStatus ls = youtube::Client::shared().live_status();
+			if (ls.go_live_failed)
+				line(T("AutoLive.State.NotLive"), 2);
 			if (ls.thumbnail == "ok")
 				line(T("AutoLive.Thumbnail.Ok"), 0);
 			else if (!ls.thumbnail.empty())

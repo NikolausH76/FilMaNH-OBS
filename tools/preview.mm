@@ -11,7 +11,9 @@
 #include "filmanh-parse.h"
 #include "overlay-render.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -42,6 +44,7 @@ int main(int argc, char **argv)
 			return 2;
 		}
 		std::string serial, locale = "de-DE", notice;
+		filmanh::set_design_dir(std::string(FILMANH_SOURCE_DIR) + "/data/design");
 		filmanh::Style style;
 		bool backdrop = false;
 		for (int i = 3; i < argc; i++) {
@@ -107,12 +110,21 @@ int main(int argc, char **argv)
 								 : filmanh::Notice::NoPrinter;
 		}
 
-		NSDate *t0 = [NSDate date];
-		filmanh::Bitmap bmp = filmanh::render_overlay(scene, style, [&](const char *key) -> const char * {
+		auto lookup = [&](const char *key) -> const char * {
 			auto it = strings.find(key);
 			return it == strings.end() ? key : it->second.c_str();
-		});
-		double ms = -[t0 timeIntervalSinceNow] * 1000;
+		};
+		// First render loads the 3D parts and the font; FILMANH_PREVIEW_REPEAT measures the following ones
+		filmanh::render_overlay(scene, style, lookup);
+		const int repeat = getenv("FILMANH_PREVIEW_REPEAT") ? std::max(1, atoi(getenv("FILMANH_PREVIEW_REPEAT"))) : 1;
+		NSDate *t0 = [NSDate date];
+		filmanh::Bitmap bmp;
+		for (int i = 0; i < repeat; i++) {
+			if (repeat > 1)
+				scene.shown_percent = 100.0 * i / repeat;
+			bmp = filmanh::render_overlay(scene, style, lookup);
+		}
+		double ms = -[t0 timeIntervalSinceNow] * 1000 / repeat;
 		if (!bmp.width) {
 			fprintf(stderr, "Zeichnen fehlgeschlagen\n");
 			return 1;

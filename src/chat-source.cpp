@@ -10,6 +10,8 @@
 #include "source-common.h"
 #include "source-props.h"
 #include "spot-common.h"
+#include "tippspiel.h"
+#include "umfrage.h"
 #include "youtube-client.h"
 
 #include <algorithm>
@@ -68,14 +70,31 @@ struct Chat {
 	std::vector<std::string> pending;           // message JSON until the page is ready
 	std::vector<std::string> pending_removed;   // JSON values (ids/channels) to remove
 	std::string recent;
-	std::deque<std::string> sent; // own chat replies come back as messages; don't show them twice
+	uint64_t poll_seen = 0; // state of the poll this page has (umfrage.h)
 	// Print file, for !kosten
+	filmanh::CancelFlag cancel = filmanh::make_cancel();
 	std::future<JobInfo> job_pending;
 	JobInfo job;
 	int job_layers = 0;
 	double scan_timer = kScanSeconds;
 	int sample_step = 0;
 };
+
+// Shared by all chat sources (one per scene is possible); graphics thread only
+std::deque<std::string> sent;         // own replies come back as messages; don't show them twice
+std::deque<std::string> replied_to;   // messages already answered in the YouTube chat
+
+void remember(std::deque<std::string> &list, const std::string &value)
+{
+	list.push_back(value);
+	while (list.size() > 50)
+		list.pop_front();
+}
+
+bool known(const std::deque<std::string> &list, const std::string &value)
+{
+	return std::find(list.begin(), list.end(), value) != list.end();
+}
 
 // ---------- Commands ----------
 
@@ -173,16 +192,24 @@ std::string answer(Chat *c, Command cmd)
 			  : cmd == Command::Time   ? "Chat.Answer.Time"
 						   : "Chat.Answer.Cost";
 	const std::string out = fill_facts(T(key), f);
+	if (out.empty() && cmd == Command::Time && f.preparing)
+		return T("Chat.Answer.Preparing"); // the time left is only reliable once the print runs
 	return out.empty() ? T("Chat.Answer.NoData") : out;
 }
 
 // ---------- Filters ----------
 
+// Also Ä, Ö, Ü, É … (U+00C0–U+00DE)
 std::string lower(const std::string &s)
 {
 	std::string out;
-	for (char ch : s)
-		out += char(std::tolower((unsigned char)ch));
+	for (char ch : s) {
+		const auto u = static_cast<unsigned char>(ch);
+		if (!out.empty() && static_cast<unsigned char>(out.back()) == 0xC3 && u >= 0x80 && u <= 0x9E && u != 0x97)
+			out += char(u + 0x20);
+		else
+			out += u < 0x80 ? char(std::tolower(u)) : ch;
+	}
 	return out;
 }
 
@@ -266,6 +293,7 @@ std::string answer_json(const youtube::Message &m, const std::string &command, c
 std::string style_json(const Settings &st)
 {
 	return Json()
+		.str("sprache", std::string(obs_get_locale()).rfind("de", 0) == 0 ? "de" : "en")
 		.num("maxNachrichten", st.max_messages)
 		.num("sichtbarMs", st.visible_s * 1000LL)
 		.num("skalaProzent", st.scale)
@@ -279,23 +307,20 @@ void handle(Chat *c, const youtube::Message &m)
 	const Settings &st = c->st;
 	if (m.type == "deleted") {
 		c->pending_removed.push_back(Json().str("id", m.target).done());
+		tipps::remove_message(m.target);
 		return;
 	}
 	if (m.type == "banned") {
 		c->pending_removed.push_back(Json().str("kanal", m.target).done());
+		tipps::remove_channel(m.target);
 		return;
 	}
 	if (m.type == "ended" || m.type == "gift_received")
 		return;
 	std::string text = m.text;
 	// The plugin's own reply comes back as a channel message; its card is already shown.
-	if (m.owner && m.type == "text") {
-		const auto it = std::find(c->sent.begin(), c->sent.end(), text);
-		if (it != c->sent.end()) {
-			c->sent.erase(it);
-			return;
-		}
-	}
+	if (m.owner && m.type == "text" && known(sent, text))
+		return;
 	if (blocked(st, text, m.author))
 		return;
 	if (m.type == "text") {
@@ -310,13 +335,12 @@ void handle(Chat *c, const youtube::Message &m)
 				if (!st.hide_commands)
 					c->pending.push_back(message_json(st, m, "text", text));
 				c->pending.push_back(answer_json(m, name, reply));
-				if (st.reply_in_chat) {
+				if (st.reply_in_chat && !known(replied_to, m.id)) {
 					const std::string at = !m.author.empty() && m.author[0] == '@' ? m.author : "@" + m.author;
 					const std::string line = at + " " + reply;
 					if (youtube::Client::shared().send(line)) {
-						c->sent.push_back(line.size() > 200 ? line.substr(0, 199) : line);
-						while (c->sent.size() > 20)
-							c->sent.pop_front();
+						remember(sent, youtube::chat_text(line));
+						remember(replied_to, m.id);
 					}
 				}
 				blog(LOG_INFO, "[filmanh] Chat: Befehl !%s beantwortet", name.c_str());
@@ -324,6 +348,20 @@ void handle(Chat *c, const youtube::Message &m)
 			}
 			if (st.hide_commands)
 				return;
+		} else if (tipps::enabled() && tipps::is_command(text)) {
+			// Guessing game (tippspiel.cpp): a short card instead of the message; filtered like any message
+			if (st.only_members && !m.member && !m.owner && !m.moderator)
+				return;
+			const auto end = tipps::parse(text, now_ms());
+			std::string reply = T("Chat.Tip.HowTo");
+			if (end && tipps::submit(m.id, m.channel, m.author, *end))
+				reply = fill(T("Chat.Tip.Noted"), {{"zeit", tipps::clock(*end)}});
+			else if (end)
+				reply = T("Chat.Tip.Closed");
+			if (!st.hide_commands)
+				c->pending.push_back(message_json(st, m, "text", text));
+			c->pending.push_back(answer_json(m, "tipp", reply));
+			return;
 		} else if (!text.empty() && text[0] == '!' && st.hide_commands) {
 			return; // commands for other bots
 		}
@@ -400,7 +438,8 @@ void chat_tick(void *data, float seconds)
 	}
 	if (resized)
 		c->page.set_size(c->st.width, c->st.height);
-	c->page.tick(seconds);
+	if (c->page.tick(seconds))
+		c->poll_seen = 0; // the page reloaded
 	c->clock += seconds;
 
 	youtube::Client &yt = youtube::Client::shared();
@@ -443,6 +482,11 @@ void chat_tick(void *data, float seconds)
 	const filmanh::Printer *p = fresh ? snap->pick(c->st.serial, c->recent) : nullptr;
 	if (p && p->connected && p->printing())
 		c->recent = p->serial;
+	tipps::tick(p);
+	umfrage::tick(p ? snap.get() : nullptr, p);
+	if (c->page.ready())
+		if (const std::string poll = umfrage::news(c->poll_seen); !poll.empty())
+			c->page.send("filmanhUmfrage", poll);
 	if (c->job_pending.valid() && c->job_pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
 		try {
 			JobInfo got = c->job_pending.get();
@@ -466,7 +510,7 @@ void chat_tick(void *data, float seconds)
 		q.earliest_ms = now_ms() - kSearchBackMs;
 		q.job_id = p->current_print() ? p->current_print()->job_id : 0;
 		try {
-			c->job_pending = std::async(std::launch::async, lookup_job, q);
+			c->job_pending = std::async(std::launch::async, lookup_job, q, c->cancel);
 		} catch (...) {
 		}
 	}
@@ -540,6 +584,8 @@ void chat_defaults(obs_data_t *s)
 	obs_data_set_default_bool(s, "commands", true);
 	obs_data_set_default_int(s, "cooldown_s", 20);
 	obs_data_set_default_bool(s, "reply_in_chat", false);
+	obs_data_set_default_bool(s, "tippspiel", true);
+	obs_data_set_default_bool(s, "umfragen", false);
 	obs_data_set_default_string(s, "printer", "@");
 }
 
@@ -585,6 +631,15 @@ obs_properties_t *chat_settings(void *data)
 	p = obs_properties_add_text(cmds, "commands_help", T("Chat.CommandsHelp"), OBS_TEXT_INFO);
 	obs_property_text_set_info_word_wrap(p, true);
 	obs_properties_add_group(props, "commands", T("Chat.Group.Commands"), OBS_GROUP_CHECKABLE, cmds);
+
+	obs_properties_t *join = obs_properties_create();
+	obs_properties_add_bool(join, "tippspiel", T("Chat.Tips"));
+	p = obs_properties_add_text(join, "tips_help", T("Chat.TipsHelp"), OBS_TEXT_INFO);
+	obs_property_text_set_info_word_wrap(p, true);
+	obs_properties_add_bool(join, "umfragen", T("Chat.Polls"));
+	p = obs_properties_add_text(join, "polls_help", T("Chat.PollsHelp"), OBS_TEXT_INFO);
+	obs_property_text_set_info_word_wrap(p, true);
+	obs_properties_add_group(props, "group_join", T("Chat.Group.Join"), OBS_GROUP_NORMAL, join);
 	return props;
 }
 
@@ -609,6 +664,7 @@ void chat_destroy(void *data)
 {
 	auto *c = static_cast<Chat *>(data);
 	c->page.destroy();
+	c->cancel->store(true);
 	if (c->job_pending.valid())
 		c->job_pending.wait();
 	delete c;

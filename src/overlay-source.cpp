@@ -13,6 +13,7 @@
 #include "source-common.h"
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -46,6 +47,10 @@ struct Overlay {
 	std::map<std::string, int64_t> temps_seen_ms; // last time FilMaNH reported temperatures, per printer
 	uint64_t seen_generation = 0;
 	float since_render = 0;
+	// Progress ring glides to the new value instead of jumping (and counts up when it first appears)
+	double shown_percent = -1;
+	std::string shown_serial;
+	bool animating = false;
 	gs_texture_t *texture = nullptr;
 	std::atomic<uint32_t> cx{0}, cy{0};
 };
@@ -168,7 +173,10 @@ void overlay_tick(void *data, float seconds)
 	{
 		std::lock_guard<std::mutex> lock(o->mutex);
 		// Also redraw periodically so a stale state gets replaced
-		if (!o->dirty && !footer_changed && generation == o->seen_generation && o->since_render < 10.0f)
+		// While the ring glides: about 30 redraws per second are enough
+		const bool animate_now = o->animating && o->since_render >= 1.0f / 30;
+		if (!o->dirty && !footer_changed && !animate_now && generation == o->seen_generation &&
+		    o->since_render < 10.0f)
 			return;
 		o->dirty = false;
 		style = o->style;
@@ -176,6 +184,7 @@ void overlay_tick(void *data, float seconds)
 		only_printing = o->only_printing;
 	}
 	o->seen_generation = generation;
+	const float elapsed = o->since_render;
 	o->since_render = 0;
 
 	filmanh::Scene scene;
@@ -214,6 +223,24 @@ void overlay_tick(void *data, float seconds)
 			scene.notice = Notice::Foreign;
 			break;
 		}
+	}
+
+	const filmanh::Printer *pr = scene.printer;
+	if (pr && pr->connected && pr->printing() && pr->state != "PREPARE" && pr->percent) {
+		const double target = std::clamp(*pr->percent, 0, 100);
+		if (o->shown_percent < 0 || o->shown_serial != pr->serial)
+			o->shown_percent = 0;
+		o->shown_serial = pr->serial;
+		const double rest = target - o->shown_percent;
+		// Exponential approach, about 1.5 s for any distance
+		o->shown_percent += rest * (1.0 - std::exp(-5.0 * std::min(elapsed, 0.25f)));
+		o->animating = std::fabs(target - o->shown_percent) > 0.05;
+		if (!o->animating)
+			o->shown_percent = target;
+		scene.shown_percent = o->shown_percent;
+	} else {
+		o->shown_percent = -1;
+		o->animating = false;
 	}
 
 	// "Only while printing" still shows a running countdown

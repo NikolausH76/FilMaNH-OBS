@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,7 @@ struct Scene {
 	std::string locale;    // OBS locale, e.g. de-DE (currently unused; times follow the macOS region)
 	std::string footer;    // line at the bottom (e.g. stream end countdown), empty = none
 	bool temps_known = false; // temperatures seen recently (show the row with "–" if missing)
+	std::optional<double> shown_percent; // progress while it animates towards printer->percent
 };
 
 struct Bitmap {
@@ -50,5 +52,9 @@ struct Bitmap {
 using TextLookup = std::function<const char *(const char *key)>;
 
 Bitmap render_overlay(const Scene &scene, const Style &style, const TextLookup &text);
+
+// Folder with the 3D parts and the number font (data/design). Set once before the first render; without it the
+// panel falls back to flat shapes and the system font.
+void set_design_dir(const std::string &dir);
 
 } // namespace filmanh

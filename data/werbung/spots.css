@@ -1,6 +1,15 @@
+/* Numbers as in the FilMaNH videos (JetBrains Mono, OFL: data/design/JetBrainsMono-OFL.txt) */
+@font-face {
+	font-family: "FilMaNH Zahlen";
+	src: url("../design/jetbrains-mono-700.woff2") format("woff2");
+	font-weight: 700;
+}
+
 :root {
-	--grund: rgba(16, 17, 21, 0.94);
-	--rand: rgba(255, 255, 255, 0.09);
+	/* Glass as in the videos: dark blue, lighter at the top, thin edge and glow in the accent color */
+	--glas-oben: rgba(20, 28, 52, 0.88);
+	--glas-unten: rgba(8, 11, 22, 0.94);
+	--zahlen: "FilMaNH Zahlen", ui-monospace, "SF Mono", Menlo, monospace;
 	--text: #f3f5f8;
 	--leise: #a3aab8;
 	--akzent: #7c9cff;
@@ -30,13 +39,37 @@ body {
 .spot {
 	position: absolute;
 	color: var(--text);
-	background: var(--grund);
-	border: 1px solid var(--rand);
-	border-radius: 24px;
-	box-shadow: var(--schatten), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-	overflow: hidden;
+	border-radius: 26px;
 	box-sizing: border-box;
-	will-change: transform, opacity, clip-path;
+	will-change: transform, opacity;
+}
+
+/* Glass surface; the content above it may stick out (big logo) */
+.flaeche {
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: linear-gradient(160deg, var(--glas-oben), var(--glas-unten));
+	border: 1.5px solid color-mix(in srgb, var(--akzent) 40%, transparent);
+	box-shadow:
+		var(--schatten),
+		0 0 36px color-mix(in srgb, var(--akzent) 16%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.12),
+		inset 0 0 34px color-mix(in srgb, var(--akzent) 15%, transparent);
+	overflow: hidden;
+	will-change: clip-path;
+}
+
+.flaeche::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 45%);
+}
+
+.spot > :not(.flaeche) {
+	position: relative;
+	z-index: 1;
 }
 
 .leiste {
@@ -46,6 +79,7 @@ body {
 	height: 4px;
 	width: 100%;
 	background: linear-gradient(90deg, var(--akzent-tief), var(--akzent));
+	box-shadow: 0 0 12px var(--akzent);
 	transform-origin: left center;
 }
 
@@ -57,13 +91,24 @@ body {
 	pointer-events: none;
 }
 
-.logo {
+.logo3d,
+.ring3d,
+.spule3d {
 	display: block;
-	overflow: visible;
+	flex: none;
 }
 
-.logo .spule {
-	transform-origin: 256px 256px;
+/* Lower third "brand": the logo sticks out of the glass on the left */
+.binde.marke {
+	padding-left: 196px;
+}
+
+.binde.marke .logo3d.gross {
+	position: absolute;
+	left: -16px;
+	top: 50%;
+	margin-top: -100px;
+	filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.55));
 }
 
 /* ---------- Positions (5 % safe area) ---------- */
@@ -91,7 +136,6 @@ body {
 	padding: 0 36px 0 20px;
 }
 
-.binde .logo,
 .binde .kachel {
 	width: 110px;
 	height: 110px;
@@ -115,10 +159,8 @@ body {
 	margin-bottom: 4px;
 }
 
-.binde .kicker .logo {
-	width: 24px;
-	height: 24px;
-	flex: none;
+.binde .kicker .logo3d {
+	margin: -4px -2px;
 }
 
 .binde .kicker > span:last-child {
@@ -148,7 +190,7 @@ body {
 
 .binde .slogan {
 	font-size: 28px;
-	font-weight: 600;
+	font-weight: 700;
 	color: var(--akzent);
 	line-height: 1.2;
 	white-space: nowrap;
@@ -185,9 +227,35 @@ body {
 .kachel {
 	border-radius: 26px;
 	background: linear-gradient(145deg, var(--akzent-tief), var(--akzent));
-	box-shadow: 0 8px 24px color-mix(in srgb, var(--akzent-tief) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+	box-shadow:
+		0 10px 28px color-mix(in srgb, var(--akzent-tief) 50%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.35),
+		inset 0 -12px 22px rgba(0, 0, 0, 0.16);
 	display: grid;
 	place-items: center;
+	position: relative;
+	overflow: hidden;
+}
+
+/* Glossy top half */
+.kachel::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), transparent 48%);
+	pointer-events: none;
+}
+
+/* 3D parts bring their own light: no tile behind them */
+.kachel.drei-d {
+	background: none;
+	box-shadow: none;
+	overflow: visible;
+}
+
+.kachel.drei-d::after {
+	display: none;
 }
 
 .kachel svg {
@@ -226,9 +294,8 @@ body {
 	gap: 14px;
 }
 
-.karte .kopf .logo {
-	width: 58px;
-	height: 58px;
+.karte .kopf .logo3d {
+	margin: -4px;
 }
 
 .karte .marke {
@@ -329,6 +396,7 @@ body {
 .karte .link {
 	margin-top: auto;
 	font-size: 18px;
+	position: relative;
 	font-weight: 600;
 	color: var(--akzent);
 	white-space: nowrap;
@@ -380,32 +448,13 @@ body {
 	grid-area: 1 / 1;
 }
 
-.fortschritt .ring {
-	width: 92px;
-	height: 92px;
-}
-
-.fortschritt .spur,
-.fortschritt .voll {
-	fill: none;
-	stroke-width: 4.5;
-}
-
-.fortschritt .spur {
-	stroke: rgba(255, 255, 255, 0.28);
-}
-
-.fortschritt .voll {
-	stroke: #fff;
-	stroke-linecap: round;
-}
-
 .fortschritt .prozent {
+	font-family: var(--zahlen);
 	font-size: 22px;
 	font-weight: 700;
 	color: #fff;
-	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+	text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 
 .live-punkt {
@@ -447,13 +496,44 @@ body {
 	height: 46px;
 }
 
-.binde.ereignis .fortschritt .ring {
-	width: 72px;
-	height: 72px;
+.binde.ereignis .kachel.drei-d {
+	width: 96px;
+	height: 96px;
+	margin: 0 -6px;
 }
 
 .binde.ereignis .fortschritt .prozent {
-	font-size: 17px;
+	font-size: 18px;
+}
+
+.fortschritt .prozent.lang {
+	font-size: 0.8em;
+	letter-spacing: -0.04em;
+}
+
+/* Color change: old spool, arrow, new spool */
+.binde.ereignis .kachel.spulen {
+	width: auto;
+	height: 104px;
+	display: flex;
+	align-items: center;
+	margin: 0 -14px 0 -10px;
+}
+
+.kachel.spulen .pfeil {
+	width: 38px;
+	height: 19px;
+	flex: none;
+	margin: 0 -8px;
+}
+
+.kachel.spulen .pfeil .linie {
+	fill: none;
+	stroke: var(--akzent);
+	stroke-width: 3;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	filter: drop-shadow(0 0 4px var(--akzent));
 }
 
 .binde.ereignis .titel {
@@ -476,19 +556,7 @@ body {
 	top: 482px;
 }
 
-/* Filament colour swatch; the light ring keeps black and white visible */
-.kachel.farbig {
-	background: linear-gradient(145deg, #2a2d35, #1b1d22);
-}
-
-.klecks {
-	width: 52px;
-	height: 52px;
-	border-radius: 50%;
-	box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 6px 16px rgba(0, 0, 0, 0.45);
-}
-
-.ereignis-low .kachel:not(.farbig),
+.ereignis-low .kachel:not(.drei-d),
 .ereignis-pause .kachel {
 	background: linear-gradient(145deg, #9a6214, #d18a1c);
 	box-shadow: 0 8px 24px rgba(183, 121, 31, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
@@ -499,7 +567,7 @@ body {
 	box-shadow: 0 8px 24px rgba(168, 50, 58, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
-.ereignis-finish .kachel {
+.ereignis-finish .kachel:not(.drei-d) {
 	background: linear-gradient(145deg, #1c7a40, #2aa956);
 	box-shadow: 0 8px 24px rgba(35, 137, 74, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
@@ -513,4 +581,372 @@ body {
 .ereignis-gift .kachel {
 	background: linear-gradient(145deg, #1c7a40, #2aa956);
 	box-shadow: 0 8px 24px rgba(35, 137, 74, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+/* ---------- Result card at the print end ---------- */
+
+.finale {
+	width: 640px;
+	padding: 28px 32px 30px;
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	top: 210px;
+}
+
+.finale .kopf {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+
+.finale .kopf .logo3d {
+	margin: -4px;
+}
+
+.finale .kopf-text {
+	min-width: 0;
+}
+
+.finale .kicker,
+.finale .ueber {
+	font-size: 14px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--akzent);
+}
+
+.finale .name {
+	font-size: 28px;
+	font-weight: 700;
+	line-height: 1.12;
+	letter-spacing: -0.01em;
+	margin-top: 3px;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
+
+.finale .drucker {
+	font-size: 15px;
+	color: var(--leise);
+	margin-top: 3px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.finale .werte {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+	gap: 10px;
+}
+
+.finale .wert {
+	padding: 13px 14px 12px;
+	border-radius: 16px;
+	background: rgba(255, 255, 255, 0.045);
+	border: 1px solid rgba(255, 255, 255, 0.07);
+	min-width: 0;
+}
+
+.finale .betrag {
+	display: flex;
+	align-items: baseline;
+	gap: 5px;
+	white-space: nowrap;
+}
+
+.finale .zahl {
+	font-family: var(--zahlen);
+	font-size: 30px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+}
+
+.finale .einheit {
+	font-size: 17px;
+	font-weight: 600;
+	color: var(--leise);
+}
+
+.finale .wert .text {
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+	color: var(--leise);
+	margin-top: 4px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.finale .balken {
+	display: flex;
+	height: 14px;
+	border-radius: 7px;
+	overflow: hidden;
+	gap: 2px;
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.finale .balken i {
+	display: block;
+	min-width: 6px;
+	transform-origin: left center;
+	background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.18)) !important;
+	background-blend-mode: normal;
+}
+
+.finale .chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin-top: 10px;
+	font-family: var(--zahlen);
+	font-size: 15px;
+	color: var(--text);
+}
+
+.finale .chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+}
+
+.finale .chip b {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.finale .spur {
+	display: block;
+	height: 8px;
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.07);
+	overflow: hidden;
+}
+
+.finale .spur i {
+	display: block;
+	height: 100%;
+	border-radius: inherit;
+	transform-origin: left center;
+}
+
+.finale .spuelen {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	font-size: 15px;
+	color: var(--leise);
+}
+
+.finale .spuelen .spur {
+	width: 120px;
+	flex: none;
+}
+
+.finale .spuelen .spur i {
+	background: repeating-linear-gradient(135deg, #ffb35c 0 5px, #e08a2e 5px 10px);
+}
+
+.finale .prognose .ueber {
+	margin-bottom: 10px;
+}
+
+.finale .reihe {
+	display: grid;
+	grid-template-columns: 96px 1fr 150px;
+	align-items: center;
+	gap: 14px;
+	font-size: 16px;
+	color: var(--leise);
+	margin-top: 7px;
+}
+
+.finale .reihe .wer {
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.finale .reihe .spur i {
+	background: rgba(255, 255, 255, 0.3);
+}
+
+.finale .reihe .abstand {
+	text-align: right;
+	font-family: var(--zahlen);
+	font-size: 14px;
+	white-space: nowrap;
+}
+
+.finale .reihe.bester {
+	color: var(--text);
+}
+
+.finale .reihe.bester .wer {
+	font-weight: 700;
+}
+
+.finale .reihe.bester .spur i {
+	background: linear-gradient(90deg, var(--akzent-tief), var(--akzent));
+	box-shadow: 0 0 10px var(--akzent);
+}
+
+.finale .tipp {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+
+.finale .tipp .kachel {
+	width: 52px;
+	height: 52px;
+	border-radius: 15px;
+}
+
+.finale .tipp .zeile {
+	font-size: 17px;
+	margin-top: 2px;
+}
+
+.finale .tipp .kachel svg {
+	width: 30px;
+	height: 30px;
+}
+
+.finale .tipp .kachel .linie {
+	stroke-width: 4.5;
+}
+
+/* ---------- Notice that stays: pause, cancelled print, camera reconnecting ---------- */
+
+.hinweis {
+	left: 50%;
+	margin-left: -330px;
+	bottom: 150px;
+	width: 660px;
+	padding: 20px 26px 20px 20px;
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	--warn: #ffb547;
+	--warn-tief: #d9761c;
+}
+
+.hinweis .flaeche {
+	border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+	box-shadow:
+		var(--schatten),
+		0 0 40px color-mix(in srgb, var(--warn) 18%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.12),
+		inset 0 0 34px color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.hinweis-abbruch {
+	--warn: #ff6b6b;
+	--warn-tief: #c9302c;
+}
+
+.hinweis-kamera {
+	--warn: var(--akzent);
+	--warn-tief: var(--akzent-tief);
+}
+
+.hinweis .kachel {
+	width: 84px;
+	height: 84px;
+	flex: none;
+	border-radius: 22px;
+	background: linear-gradient(145deg, var(--warn-tief), var(--warn));
+	box-shadow:
+		0 10px 28px color-mix(in srgb, var(--warn-tief) 50%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.35),
+		inset 0 -12px 22px rgba(0, 0, 0, 0.16);
+	overflow: visible;
+}
+
+.hinweis .kachel svg {
+	width: 50px;
+	height: 50px;
+}
+
+/* A slow pulse around the tile: something is going on */
+.hinweis .puls {
+	position: absolute;
+	inset: -6px;
+	border-radius: 27px;
+	border: 2px solid var(--warn);
+	animation: hinweis-puls 2.4s ease-out infinite;
+	pointer-events: none;
+}
+
+@keyframes hinweis-puls {
+	0% {
+		opacity: 0.7;
+		transform: scale(0.96);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(1.18);
+	}
+}
+
+.hinweis .texte {
+	flex: 1;
+	min-width: 0;
+}
+
+.hinweis .titel {
+	font-size: 28px;
+	font-weight: 700;
+	line-height: 1.15;
+	letter-spacing: -0.01em;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.hinweis .zeile {
+	font-size: 18px;
+	color: var(--leise);
+	margin-top: 5px;
+	line-height: 1.3;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
+
+.hinweis .uhr {
+	flex: none;
+	text-align: right;
+}
+
+.hinweis .seit {
+	display: block;
+	font-size: 13px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--warn);
+}
+
+.hinweis .zeit {
+	display: block;
+	font-family: var(--zahlen);
+	font-size: 34px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	margin-top: 2px;
 }

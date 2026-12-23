@@ -5,6 +5,7 @@
 #include "filmanh-client.h"
 #include "model-source.h"
 #include "music-source.h"
+#include "overlay-render.h"
 #include "overlay-source.h"
 #include "pairing-task.h"
 #include "scene-switch.h"
@@ -19,6 +20,7 @@
 #include "camera-source.h"
 #include "settings-store.h"
 #include "settings-window.h"
+#include "vorhang.h"
 
 #include <obs-frontend-api.h>
 
@@ -50,6 +52,7 @@ void on_frontend_event(enum obs_frontend_event event, void *)
 		filmanh_obs::settings::take_over_new_types();
 		if (first)
 			filmanh_obs::settings_window::open("overview");
+		filmanh_obs::vorhang::start();
 	} else if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED) {
 		// Sources of a type met for the first time bring their settings along (other scene collection)
 		filmanh_obs::settings::take_over_new_types();
@@ -68,6 +71,10 @@ bool obs_module_load(void)
 	language = language.substr(0, language.find('-'));
 
 	filmanh_obs::settings::load();
+	if (char *design = obs_module_file("design")) {
+		filmanh::set_design_dir(design);
+		bfree(design);
+	}
 	register_overlay_source();
 	register_model_source();
 	register_music_source();
@@ -76,6 +83,7 @@ bool obs_module_load(void)
 	register_chat_source();
 	register_laufband_source();
 	register_camera_source();
+	filmanh_obs::vorhang::load();
 	filmanh_obs::scene_switch_watch();
 	// Test switches; warn about them so a forgotten `launchctl setenv` does not go unnoticed
 	if (const char *file = getenv("FILMANH_OBS_PAIRING_FILE"))
@@ -100,6 +108,7 @@ void obs_module_unload(void)
 {
 	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
 	filmanh_obs::automation::stop();
+	filmanh_obs::vorhang::stop();
 	filmanh_obs::scene_switch_unwatch();
 	filmanh_obs::auto_live_unload();
 	youtube::Client::shared().stop();

@@ -6,6 +6,7 @@
 #include "scene-switch.h"
 #include "settings-store.h"
 #include "source-common.h"
+#include "vorhang.h"
 #include "youtube-client.h"
 
 #include <algorithm>
@@ -67,6 +68,7 @@ void configure()
 	stop_settings.on_failed = obs_data_get_bool(e, "auto_stop_failed");
 	stop_settings.recording = obs_data_get_bool(e, "auto_stop_recording");
 	obs_data_release(e);
+	stop_settings.outro = vorhang::outro_enabled();
 
 	obs_data_t *s = settings::effective(settings::kScenes);
 	scene_settings.enabled = here && obs_data_get_bool(s, "scene_switch");

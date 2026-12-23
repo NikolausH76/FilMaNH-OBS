@@ -29,12 +29,20 @@ an. Verschieben, vergrößern oder weglassen kannst du danach jedes Teil.
 Beginnt ein Druck, legt das Plugin die Übertragung bei YouTube an, mit Titel, Beschreibung und diesem Vorschaubild. Ist
 der Druck fertig, endet auch der Stream. Kurze Testdrucke lässt es aus.
 
+## Jeder Druck bekommt ein Finale
+
+<img src="docs/bilder/finale.webp" width="100%" alt="3D-Modell und Ergebniskarte am Druckende">
+
+Während des Drucks wächst das 3D-Modell mit, die aktuelle Schicht glüht. Am Ende baut es sich noch einmal auf, und eine
+Karte zeigt Druckzeit, Filament, Kosten und wie genau die Prognose war.
+
 ## Deine Zuschauer reden mit
 
-<img src="docs/bilder/chat.webp" width="100%" alt="YouTube-Chat und Einblendungen im eigenen Design">
+<img src="docs/bilder/chat.webp" width="100%" alt="YouTube-Chat, Farb-Umfrage und Super Chat im Design der Szene">
 
 Der YouTube-Chat läuft im Design der Szene mit. Fragt jemand `!restzeit` oder `!filament`, antwortet das Plugin selbst.
-Druckstart, Farbwechsel, Super Chats und neue Mitglieder werden eingeblendet.
+Mit `!tipp 21:35` raten alle mit, wann der Druck fertig ist. Druckstart, Farbwechsel, Super Chats und neue Mitglieder
+werden eingeblendet.
 
 ## Alles in einem Fenster
 
@@ -104,7 +112,8 @@ Oberfläche, der eine Quelle als PNG zeichnet, und ein Generator für Test-Werkz
 ## Lizenz
 
 GPL-2.0-or-later, siehe [LICENSE](LICENSE). OBS-Plugins binden libobs ein, das unter GPL-2.0 steht.
-Enthält `qrcode.js` von Kazuhiko Arase (MIT-Lizenz, Hinweis in der Datei).
+Enthält `qrcode.js` von Kazuhiko Arase (MIT-Lizenz, Hinweis in der Datei) und die Schrift JetBrains Mono (OFL 1.1,
+`data/design/JetBrainsMono-OFL.txt`).
 
 ## Fragen und Fehler
 

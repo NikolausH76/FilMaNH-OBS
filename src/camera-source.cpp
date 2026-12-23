@@ -11,7 +11,9 @@
 
 #include <obs-module.h>
 
+#include <algorithm>
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -22,6 +24,22 @@ namespace {
 constexpr const char *kSourceId = "filmanh_camera";
 constexpr int64_t kStaleMs = 60 * 1000;
 constexpr int64_t kCheckMs = 1000;
+constexpr int64_t kStallMs = 6000;  // no data this long: the frozen frame is dimmed and a notice shows
+constexpr float kDimSeconds = 0.6f; // fade of the dimming
+constexpr float kDimmed = 0.62f;    // how dark the frozen frame gets
+
+// Camera sources whose picture hangs, and since when (the notice stays while any of them hangs)
+std::mutex g_stall_mutex;
+std::map<const void *, int64_t> g_stalled;
+
+void set_stalled(const void *c, int64_t since)
+{
+	std::lock_guard<std::mutex> lock(g_stall_mutex);
+	if (since)
+		g_stalled[c] = since;
+	else
+		g_stalled.erase(c);
+}
 
 struct Camera {
 	std::mutex mutex; // printer and recent: the window reads them on the UI thread
@@ -32,6 +50,10 @@ struct Camera {
 	std::string serial, type;       // what the child plays ("" = nothing); graphics thread
 	std::atomic<bool> showing{false}; // a picture is playing (read on other threads for the size)
 	int64_t next_check = 0;
+	int64_t on_air_since = 0; // when the picture last went on air (data counts only after that)
+	int64_t stalled_since = 0;
+	float dim = 0;            // 0 … 1
+	gs_effect_t *solid = nullptr;
 };
 
 // Plays this printer's picture (empty serial: nothing)
@@ -77,10 +99,39 @@ const filmanh::Printer *shown(const filmanh::Snapshot *snap, Camera *c)
 	return p;
 }
 
-void camera_tick(void *data, float)
+// The picture stalls (the media source keeps the last frame): dim it and report it, until data flows again
+void watch_stall(Camera *c, int64_t now, float seconds)
+{
+	const bool on_air = c->showing.load() && obs_source_active(c->source);
+	if (!on_air) {
+		c->on_air_since = 0;
+	} else if (!c->on_air_since) {
+		c->on_air_since = now;
+	}
+	bool stalled = false;
+	if (on_air && !c->serial.empty()) {
+		const int64_t since = camera_relay::since_data_ms(c->serial);
+		const int64_t quiet = since < 0 ? now - c->on_air_since : std::min(since, now - c->on_air_since);
+		stalled = quiet > kStallMs;
+	}
+	if (stalled && !c->stalled_since) {
+		c->stalled_since = now;
+		set_stalled(c, now);
+		blog(LOG_INFO, "[filmanh] Kamera: Bild hängt – abgedunkelt, Hinweis an");
+	} else if (!stalled && c->stalled_since) {
+		c->stalled_since = 0;
+		set_stalled(c, 0);
+		if (on_air)
+			blog(LOG_INFO, "[filmanh] Kamera: Bild läuft wieder");
+	}
+	c->dim = std::clamp(c->dim + (stalled ? seconds : -seconds) / kDimSeconds, 0.0f, 1.0f);
+}
+
+void camera_tick(void *data, float seconds)
 {
 	auto *c = static_cast<Camera *>(data);
 	const int64_t now = now_ms();
+	watch_stall(c, now, seconds);
 	if (now < c->next_check)
 		return;
 	c->next_check = now + kCheckMs;
@@ -126,6 +177,7 @@ void *camera_create(obs_data_t *settings, obs_source_t *source)
 {
 	auto *c = new Camera;
 	c->source = source;
+	c->solid = obs_get_base_effect(OBS_EFFECT_SOLID);
 	obs_data_t *s = obs_data_create();
 	obs_data_set_bool(s, "is_local_file", false);
 	obs_data_set_string(s, "input", "");
@@ -140,6 +192,7 @@ void *camera_create(obs_data_t *settings, obs_source_t *source)
 void camera_destroy(void *data)
 {
 	auto *c = static_cast<Camera *>(data);
+	set_stalled(c, 0);
 	obs_source_release(c->child);
 	delete c;
 }
@@ -147,8 +200,23 @@ void camera_destroy(void *data)
 void camera_render(void *data, gs_effect_t *)
 {
 	auto *c = static_cast<Camera *>(data);
-	if (c->child && c->showing.load())
-		obs_source_video_render(c->child);
+	if (!c->child || !c->showing.load())
+		return;
+	obs_source_video_render(c->child);
+	// Frozen frame: darker, so nobody takes it for live
+	const uint32_t w = obs_source_get_width(c->child), h = obs_source_get_height(c->child);
+	if (c->dim > 0 && c->solid && w && h) {
+		const float t = c->dim * c->dim * (3 - 2 * c->dim);
+		vec4 color;
+		vec4_set(&color, 0.02f, 0.03f, 0.06f, kDimmed * t);
+		gs_blend_state_push();
+		gs_enable_blending(true);
+		gs_blend_function(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA);
+		gs_effect_set_vec4(gs_effect_get_param_by_name(c->solid, "color"), &color);
+		while (gs_effect_loop(c->solid, "Solid"))
+			gs_draw_sprite(nullptr, 0, w, h);
+		gs_blend_state_pop();
+	}
 }
 
 uint32_t camera_width(void *data)
@@ -203,6 +271,16 @@ obs_properties_t *camera_properties(void *data)
 }
 
 } // namespace
+
+int64_t filmanh_obs::camera::stalled_since_ms()
+{
+	std::lock_guard<std::mutex> lock(g_stall_mutex);
+	int64_t first = 0;
+	for (const auto &[c, since] : g_stalled)
+		if (!first || since < first)
+			first = since;
+	return first;
+}
 
 void register_camera_source()
 {

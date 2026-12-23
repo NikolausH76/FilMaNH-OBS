@@ -4,6 +4,7 @@
 
 #include <obs-module.h>
 
+#include "cancel.h"
 #include "filmanh-model.h"
 #include "job-files.h"
 
@@ -75,10 +76,11 @@ std::string temperature_text(std::optional<double> celsius);
 std::vector<std::string> fill_facts_parts(const std::string &tpl, const PrintFacts &f);
 std::string fill_facts(const std::string &tpl, const PrintFacts &f);
 
-// Finds the print file and reads its filaments; never throws (runs via std::async)
-JobInfo lookup_job(filmanh::JobQuery query);
+// Finds the print file and reads its filaments; never throws (runs via std::async). cancel: set it before waiting for
+// the task, otherwise a running download holds OBS up.
+JobInfo lookup_job(filmanh::JobQuery query, filmanh::CancelFlag cancel);
 // Same, plus per-layer usage from schichten.json
-JobInfo lookup_job_layers(filmanh::JobQuery query);
+JobInfo lookup_job_layers(filmanh::JobQuery query, filmanh::CancelFlag cancel);
 
 // Slot label as shown in FilMaNH, e.g. "AMS 1 · Slot 3", "Kopf 2" (slot points into p.units)
 std::string slot_label(const filmanh::Printer &p, const filmanh::Slot &slot);

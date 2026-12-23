@@ -34,6 +34,7 @@ private:
 	using Clock = std::chrono::steady_clock;
 	std::map<std::string, std::string> last_state_; // serial -> last state seen while connected, all printers
 	std::optional<Clock::time_point> finished_at_;  // pending switch to the "finished" scene
+	int64_t finished_wait_ms_ = 0;                  // its delay (at least the finale's length)
 	uint64_t scene_changes_at_finish_ = 0;           // scene change count when the switch was scheduled
 };
 

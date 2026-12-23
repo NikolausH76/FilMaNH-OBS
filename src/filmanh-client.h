@@ -75,6 +75,10 @@ public:
 	std::shared_ptr<const Snapshot> snapshot() const;
 	Status status() const;
 	bool paired() const;
+	// The connection goes to FilMaNH on this Mac (its print folder is right here)
+	bool on_this_mac() const;
+	// Which FilMaNH this is (part of the certificate fingerprint); empty = not paired
+	std::string pairing_id() const;
 	// Changes only when the snapshot or status really changes (redraw trigger).
 	uint64_t generation() const;
 
@@ -86,7 +90,7 @@ public:
 	void poke();
 
 	// A file of a print from FilMaNH 1.2.7+ (name: toolpath, layers or image), over the paired, pinned connection.
-	// Blocking – never on the UI or graphics thread.
+	// Blocking – never on the UI or graphics thread; ends early inside a CancelScope (cancel.h).
 	std::optional<std::vector<uint8_t>> fetch_print_file(int64_t job_id, const std::string &name, size_t max_bytes);
 	// Live picture of a printer (GET /v1/station/camera/{serial}, FilMaNH 1.4.15+) over the paired, pinned
 	// connection: on_start(content type) once, then on_data for each piece (multipart: one whole part per call),

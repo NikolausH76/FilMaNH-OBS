@@ -3,8 +3,12 @@
 #include "auto-live.h"
 #include "automation.h"
 #include "filmanh-client.h"
+#include "finale.h"
+#include "model-source.h"
 #include "settings-store.h"
+#include "spot-common.h"
 #include "source-common.h"
+#include "vorhang.h"
 
 #include <obs-frontend-api.h>
 
@@ -50,6 +54,30 @@ std::string clock_text(int64_t ms)
 bool setup_key_clicked(obs_properties_t *, obs_property_t *, void *)
 {
 	auto_live_setup_key();
+	return false;
+}
+
+bool show_wipe_clicked(obs_properties_t *, obs_property_t *, void *)
+{
+	vorhang::preview_wipe();
+	return false;
+}
+
+bool show_intro_clicked(obs_properties_t *, obs_property_t *, void *)
+{
+	vorhang::preview_intro();
+	return false;
+}
+
+// The finale as at a print end: the 3D model rebuilds the print, then the result card with sample values
+bool show_finale_clicked(obs_properties_t *, obs_property_t *, void *)
+{
+	if (spot::live_output()) {
+		blog(LOG_INFO, "[filmanh] Finale: Vorschau nur ohne Stream und Aufnahme");
+		return false;
+	}
+	model_preview_finale();
+	finale::preview();
 	return false;
 }
 
@@ -157,6 +185,18 @@ obs_properties_t *stream()
 	obs_properties_add_bool(sw, "szenen.scene_only_live", T("Scenes.OnlyLive"));
 	add_info(sw, "scene_help", T("Scenes.Help"));
 	obs_properties_add_group(props, "szenen.scene_switch", T("Group.Scenes"), OBS_GROUP_CHECKABLE, sw);
+
+	// ---------- Curtain: wipe, intro, outro ----------
+	obs_properties_t *fx = obs_properties_create();
+	obs_properties_add_bool(fx, "szenen.fx_wipe", T("Curtain.Wipe"));
+	obs_properties_add_bool(fx, "szenen.fx_intro", T("Curtain.Intro"));
+	obs_properties_add_bool(fx, "szenen.fx_outro", T("Curtain.Outro"));
+	obs_properties_add_bool(fx, "szenen.fx_finale", T("Curtain.Finale"));
+	obs_properties_add_button2(fx, "fx_show_wipe", T("Curtain.ShowWipe"), show_wipe_clicked, nullptr);
+	obs_properties_add_button2(fx, "fx_show_intro", T("Curtain.ShowIntro"), show_intro_clicked, nullptr);
+	obs_properties_add_button2(fx, "fx_show_finale", T("Curtain.ShowFinale"), show_finale_clicked, nullptr);
+	add_info(fx, "fx_help", T("Curtain.Help"));
+	obs_properties_add_group(props, "fx_group", T("Group.Curtain"), OBS_GROUP_NORMAL, fx);
 	return props;
 }
 
@@ -171,6 +211,8 @@ obs_properties_t *youtube()
 	obs_property_int_set_suffix(p, " h");
 	add_info(props, "yt_budget_help", T("Chat.BudgetHelp"));
 	obs_properties_add_bool(props, "youtube.yt_testing", T("AutoLive.Testing"));
+	obs_properties_add_bool(props, "youtube.yt_chapters", T("Chapters.Setting"));
+	add_info(props, "yt_chapters_help", T("Chapters.Help"));
 	return props;
 }
 

@@ -13,6 +13,11 @@ Point the plugin at it:
 Client ID "test-client.apps.googleusercontent.com", secret "test-secret". The consent page redirects at once with
 a code; PKCE (S256) is checked. From the first poll the chat plays a fixed script. GET /stats reports quota units,
 calls and inserted replies.
+
+Faults and chat at run time (tools/fault-test.py):
+    POST /fault {"match": "DELETE /liveBroadcasts", "times": 2, "status": 503, "reason": "backendError"}
+    POST /fault {"match": "GET /auth", "drop": true}      the connection breaks off
+    POST /say   {"name": "Anna", "text": "Hallo"} or {"name": "Clara", "superchat": "5,00 €"}   (with --quiet-chat)
 """
 
 import argparse
@@ -45,6 +50,11 @@ def text(mid, name, channel, msg, **roles):
                         "publishedAt": "2026-11-11T18:00:00.000Z", "hasDisplayContent": True, "displayMessage": msg,
                         "textMessageDetails": {"messageText": msg}},
             "authorDetails": author(name, channel, **roles)}
+
+
+def now_text():
+    t = time.time()
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".%03dZ" % (t % 1 * 1000)
 
 
 def special(mid, name, channel, typ, details_key, details, display=""):
@@ -82,6 +92,12 @@ SCRIPT = [  # (seconds after the first poll, message)
     (16, special("m16", "Jana", "UCjana", "superStickerEvent", "superStickerDetails",
                  {"superStickerMetadata": {"stickerId": "x", "altText": "Daumen hoch", "language": "de"},
                   "amountMicros": "2000000", "currency": "EUR", "amountDisplayString": "2,00 €", "tier": 1})),
+    # Guessing game: a tip from now, a clock time, a changed tip (the last counts), no tip
+    (17, text("m17", "Anna", "UCanna", "!tipp +5")),
+    (18, text("m18", "Ben", "UCben", "!tip 23:59")),
+    (19, text("m19", "Hans", "UChans", "!guess in 90min")),
+    (20, text("m20", "Ben", "UCben", "!tipp +1h")),
+    (21, text("m21", "Ina", "UCina", "!tipp bald")),
 ]
 
 
@@ -97,6 +113,8 @@ class Mock:
         self.units = 0
         self.calls = {}
         self.inserted = []
+        self.videos = {}  # video id → snippet set by videos.update
+        self.polls = {}  # message id → pollDetails
         self.chat_start = None
         self.log = []  # append-only like YouTube; pageToken = index
         self.next_script = 0
@@ -105,17 +123,29 @@ class Mock:
         self.thumbnails = []
         self.chat_ids = {"CHAT1"}
         self.counter = 0
+        self.faults = []
+        self.fault_log = []
+        if args.refresh_token:
+            self.refresh[args.refresh_token] = "https://www.googleapis.com/auth/youtube.force-ssl"
 
     def next_id(self, prefix):
         self.counter += 1
         return f"{prefix}{self.counter}"
 
     def broadcast_view(self, b):
-        """Bound broadcasts go from ready to live after --live-after-bind seconds."""
+        """Bound broadcasts go from ready to live after --live-after-bind seconds (not with --no-autostart, like
+        YouTube when the video signal was already running at bind time). testStarting/liveStarting settle after 1.5 s."""
         st = b["status"]
-        if st["lifeCycleStatus"] == "ready" and b.get("_bound_at") is not None \
+        went_live = None  # when it went live (looked at later, it still started back then)
+        if st["lifeCycleStatus"] == "ready" and b.get("_bound_at") is not None and not self.args.no_autostart \
                 and time.time() - b["_bound_at"] >= self.args.live_after_bind:
             st["lifeCycleStatus"] = "live"
+            went_live = b["_bound_at"] + self.args.live_after_bind
+        if st["lifeCycleStatus"] in ("testStarting", "liveStarting") and time.time() - b.get("_moved_at", 0) >= 1.5:
+            st["lifeCycleStatus"] = "testing" if st["lifeCycleStatus"] == "testStarting" else "live"
+            went_live = b.get("_moved_at", 0) + 1.5
+        if went_live and st["lifeCycleStatus"] == "live" and "actualStartTime" not in b["snippet"]:
+            b["snippet"]["actualStartTime"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(went_live))
         return {k: v for k, v in b.items() if not k.startswith("_")}
 
     def spend(self, what):
@@ -123,6 +153,8 @@ class Mock:
         self.calls[what] = self.calls.get(what, 0) + 1
 
     def messages(self):
+        if self.args.quiet_chat:
+            return self.log
         if self.chat_start is None:
             self.chat_start = time.time()
             self.log = list(HISTORY)
@@ -153,6 +185,50 @@ def handler(mock):
             self.reply(status, {"error": {"code": status, "message": message or reason,
                                           "errors": [{"reason": reason, "message": message or reason}]}})
 
+        def faulty(self, method):
+            """An ordered fault for this call: answered here (True), nothing reaches the mock."""
+            path = urlparse(self.path).path
+            with mock.lock:
+                for f in mock.faults:
+                    want, part = f["match"].split(" ", 1)
+                    if f.get("times", 1) > 0 and want == method and path.endswith(part):
+                        f["times"] = f.get("times", 1) - 1
+                        mock.fault_log.append(f["match"])
+                        break
+                else:
+                    return False
+            n = int(self.headers.get("Content-Length") or 0)
+            if n:
+                self.rfile.read(n)
+            if f.get("drop"):
+                self.close_connection = True
+                self.connection.close()
+            else:
+                self.error(f.get("status", 503), f.get("reason", "backendError"))
+            return True
+
+        def control(self):
+            u = urlparse(self.path)
+            if u.path not in ("/fault", "/say"):
+                return False
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            with mock.lock:
+                if u.path == "/fault":
+                    mock.faults.append(body)
+                else:
+                    mid, name = mock.next_id("say"), body.get("name", "Anna")
+                    channel = body.get("channel", "UC" + name.encode().hex()[:20])
+                    if "superchat" in body:
+                        m = special(mid, name, channel, "superChatEvent", "superChatDetails",
+                                    {"amountMicros": "5000000", "currency": "EUR",
+                                     "amountDisplayString": body["superchat"], "tier": 2}, body["superchat"])
+                    else:
+                        m = text(mid, name, channel, body.get("text", ""))
+                    m["snippet"]["publishedAt"] = now_text()
+                    mock.log.append(m)
+            self.reply(200, {})
+            return True
+
         def authorized(self):
             h = self.headers.get("Authorization", "")
             tok = h[7:] if h.startswith("Bearer ") else ""
@@ -171,6 +247,8 @@ def handler(mock):
             return True
 
         def do_GET(self):
+            if self.faulty("GET"):
+                return
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             with mock.lock:
@@ -184,7 +262,7 @@ def handler(mock):
                                                                "scope": q.get("scope", "")})
                     return self.reply(302, None, {"Location": loc})
                 if u.path == "/stats":
-                    return self.reply(200, {"units": mock.units, "calls": mock.calls, "inserted": mock.inserted,
+                    return self.reply(200, {"units": mock.units, "calls": mock.calls, "faults": mock.fault_log, "inserted": mock.inserted,
                                             "streams": len(mock.streams),
                                             "broadcasts": [{"id": b["id"], "title": b["snippet"]["title"],
                                                             "description": b["snippet"]["description"],
@@ -192,7 +270,7 @@ def handler(mock):
                                                             "status": mock.broadcast_view(b)["status"]["lifeCycleStatus"],
                                                             "bound": b["contentDetails"].get("boundStreamId")}
                                                            for b in mock.broadcasts.values()],
-                                            "thumbnails": mock.thumbnails})
+                                            "thumbnails": mock.thumbnails, "videos": mock.videos, "polls": mock.polls})
                 if not u.path.startswith("/youtube/v3/"):
                     return self.reply(404, {"error": "not found"})
                 if not self.authorized():
@@ -232,7 +310,12 @@ def handler(mock):
                 if path == "/videos":
                     if not self.quota_ok("videos"):
                         return
-                    return self.reply(200, {"items": [{"id": q.get("id"), "snippet": {"title": "Testdruck live"},
+                    b = mock.broadcasts.get(q.get("id"))
+                    snip = mock.videos.get(q.get("id")) or (
+                        {"title": b["snippet"]["title"], "description": b["snippet"].get("description", ""),
+                         "categoryId": "28", "tags": ["3D-Druck"], "channelId": "UCowner", "publishedAt": "x"}
+                        if b else {"title": "Testdruck live"})
+                    return self.reply(200, {"items": [{"id": q.get("id"), "snippet": snip,
                                                        "liveStreamingDetails": {"activeLiveChatId": "CHAT1"}}]})
                 if path == "/liveChat/messages":
                     if q.get("liveChatId") not in mock.chat_ids:
@@ -253,6 +336,8 @@ def handler(mock):
                 return self.reply(404, {"error": "not found"})
 
         def do_POST(self):
+            if self.control() or self.faulty("POST"):
+                return
             u = urlparse(self.path)
             n = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(n) if n else b""
@@ -289,6 +374,23 @@ def handler(mock):
                     tok = parse_qs(raw.decode()).get("token", [""])[0]
                     mock.revoked.add(tok)
                     return self.reply(200, {})
+                if u.path == "/youtube/v3/liveChat/messages/transition":
+                    if not self.authorized():
+                        return
+                    if raw:
+                        return self.error(400, "invalidValue", "body must be empty")
+                    q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                    poll = mock.polls.get(q.get("id", ""))
+                    if not poll:
+                        return self.error(404, "liveChatMessageNotFound")
+                    if q.get("status") != "closed" or poll["status"] != "active":
+                        return self.error(403, "modificationNotAllowed")
+                    if not self.quota_ok("insert"):
+                        return
+                    poll["status"] = "closed"
+                    for i, o in enumerate(poll["metadata"]["options"]):  # fixed votes: 7, 3, 2, 1
+                        o["tally"] = str([7, 3, 2, 1][i])
+                    return self.reply(200, {"id": q["id"], "snippet": {"type": "pollEvent", "pollDetails": poll}})
                 if u.path == "/youtube/v3/liveChat/messages":
                     if not self.authorized():
                         return
@@ -297,11 +399,24 @@ def handler(mock):
                     if not self.quota_ok("insert"):
                         return
                     body = json.loads(raw or b"{}")
+                    if body.get("snippet", {}).get("type") == "pollEvent":
+                        meta = body["snippet"].get("pollDetails", {}).get("metadata", {})
+                        opts = meta.get("options", [])
+                        if not 2 <= len(opts) <= 4 or len(meta.get("questionText", "")) > 100 or \
+                                not meta.get("questionText") or any(len(o.get("optionText", "")) > 35 for o in opts):
+                            return self.error(400, "invalidPoll")
+                        if any(p["status"] == "active" for p in mock.polls.values()):
+                            return self.error(403, "pollAlreadyActive")
+                        pid = f"poll{len(mock.polls) + 1}"
+                        mock.polls[pid] = {"metadata": meta, "status": "active"}
+                        return self.reply(200, {"id": pid, "snippet": body["snippet"]})
                     t = body.get("snippet", {}).get("textMessageDetails", {}).get("messageText", "")
                     mock.inserted.append(t)
                     mid = f"own{len(mock.inserted)}"
                     mock.messages()
-                    mock.log.append(text(mid, "Testkanal", "UCowner", t, owner=True))
+                    own = text(mid, "Testkanal", "UCowner", t, owner=True)
+                    own["snippet"]["publishedAt"] = now_text()
+                    mock.log.append(own)
                     return self.reply(200, {"id": mid, "snippet": body.get("snippet")})
                 if u.path == "/youtube/v3/liveStreams":
                     if not self.writable() or not self.quota_ok("live"):
@@ -342,6 +457,8 @@ def handler(mock):
                         "id": bid, "snippet": dict(sn, liveChatId=chat),
                         "status": dict(st, lifeCycleStatus="created"),
                         "contentDetails": dict(body.get("contentDetails", {})), "_bound_at": None}
+                    if mock.args.no_autostart:  # YouTube fills in the monitor stream (on by default)
+                        mock.broadcasts[bid]["contentDetails"].setdefault("monitorStream", {"enableMonitorStream": True})
                     return self.reply(200, mock.broadcast_view(mock.broadcasts[bid]))
                 if u.path == "/youtube/v3/liveBroadcasts/bind":
                     q = {k: v[0] for k, v in parse_qs(u.query).items()}
@@ -361,7 +478,17 @@ def handler(mock):
                     b = mock.broadcasts.get(q.get("id"))
                     if not b:
                         return self.error(404, "liveBroadcastNotFound")
-                    b["status"]["lifeCycleStatus"] = q.get("broadcastStatus", "complete")
+                    to, now_st = q.get("broadcastStatus", "complete"), mock.broadcast_view(b)["status"]["lifeCycleStatus"]
+                    if mock.args.no_autostart and to != "complete":
+                        # Like YouTube: monitor stream (default on) means ready -> testing -> live
+                        monitor = b["contentDetails"].get("monitorStream", {}).get("enableMonitorStream", True)
+                        allowed = {("ready", "testing"): monitor, ("ready", "live"): not monitor,
+                                   ("testing", "live"): True}
+                        if not allowed.get((now_st, to)):
+                            return self.error(403, "invalidTransition")
+                        b["_moved_at"] = time.time()
+                        to = "testStarting" if to == "testing" else "liveStarting"
+                    b["status"]["lifeCycleStatus"] = to
                     return self.reply(200, mock.broadcast_view(b))
                 if u.path == "/upload/youtube/v3/thumbnails/set":
                     q = {k: v[0] for k, v in parse_qs(u.query).items()}
@@ -384,7 +511,29 @@ def handler(mock):
                     return self.reply(200, {"items": [{"default": {"url": "https://test.invalid/t.jpg"}}]})
                 return self.reply(404, {"error": "not found"})
 
+        def do_PUT(self):
+            if self.faulty("PUT"):
+                return
+            u = urlparse(self.path)
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(n) if n else b""
+            with mock.lock:
+                if u.path != "/youtube/v3/videos":
+                    return self.reply(404, {"error": "not found"})
+                if not self.writable() or not self.quota_ok("thumbnail"):  # videos.update: 50 units
+                    return
+                body = json.loads(raw or b"{}")
+                snip = body.get("snippet", {})
+                if not body.get("id") or not snip.get("title") or not snip.get("categoryId"):
+                    return self.error(400, "invalidVideoMetadata", "id/title/categoryId")
+                if set(snip) & {"publishedAt", "channelId", "thumbnails"}:
+                    return self.error(400, "invalidValue", "read-only snippet fields")
+                mock.videos[body["id"]] = snip
+                return self.reply(200, body)
+
         def do_DELETE(self):
+            if self.faulty("DELETE"):
+                return
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             with mock.lock:
@@ -416,9 +565,13 @@ def main():
     ap.add_argument("--quota", type=int, default=None, help="Kontingent in Einheiten (danach quotaExceeded)")
     ap.add_argument("--end-after", type=float, default=None, help="Chat nach so vielen Sekunden beendet (offlineAt)")
     ap.add_argument("--live-after-bind", type=float, default=2, help="gebundene Übertragung nach so vielen Sekunden live")
+    ap.add_argument("--no-autostart", action="store_true",
+                    help="gebundene Übertragung startet nie von selbst; Übergänge wie YouTube (ready → testing → live)")
     ap.add_argument("--no-script-video", action="store_true", help="keine feste laufende Übertragung VIDEO1")
     ap.add_argument("--thumb-dir", default=None, help="Vorschaubilder hier speichern")
     ap.add_argument("--slow-insert", type=float, default=0, help="liveBroadcasts.insert antwortet erst nach s Sekunden")
+    ap.add_argument("--quiet-chat", action="store_true", help="kein festes Gespräch, nur POST /say")
+    ap.add_argument("--refresh-token", default=None, help="diese Anmeldung (mit Schreibrecht) gilt schon")
     args = ap.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(Mock(args)))
     print(f"Mock-YouTube auf http://127.0.0.1:{args.port}", flush=True)

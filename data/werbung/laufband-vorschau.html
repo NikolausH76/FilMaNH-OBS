@@ -97,7 +97,8 @@
 			<div class="platzhalter">Kamerabild des Druckers</div>
 			<div class="unten" id="unten">
 				<div class="band" id="band">
-					<div class="marke" id="marke"><i></i><span>FilMaNH</span></div>
+					<div class="glas"></div>
+					<div class="marke" id="marke"><canvas id="logo" width="100" height="100"></canvas><span>FilMaNH</span></div>
 					<div class="bahn" id="bahn"><div class="zug" id="zug"></div></div>
 				</div>
 			</div>
@@ -106,6 +107,7 @@
 			Beispieldaten: Der Druck schreitet alle zwei Sekunden um eine Schicht fort. Neue Werte erscheinen beim nächsten
 			Durchlauf eines Eintrags – was gerade läuft, springt nicht. Warnungen kommen nach je drei normalen Einträgen.
 		</p>
+		<script src="drei-d.js"></script>
 		<script src="laufband.js"></script>
 		<script>
 			const s = { schicht: 212, gesamt: 640, duese: 219.6, bett: 55.1, laeuft: true };

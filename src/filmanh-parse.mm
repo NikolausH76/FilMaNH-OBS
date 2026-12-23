@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 
 #include "filmanh-parse.h"
+#include "utf8.h"
 
 #include <cctype>
 #include <climits>
@@ -114,7 +115,7 @@ std::optional<Amounts> parse_amounts(NSDictionary *d)
 	if (!sn || !sg || !tn || !tg)
 		return std::nullopt;
 	Amounts a;
-	a.currency = str(d, @"currency").substr(0, 8);
+	a.currency = cut_utf8(str(d, @"currency"), 8);
 	a.so_far_net = *sn;
 	a.so_far_gross = *sg;
 	a.total_net = *tn;
@@ -126,7 +127,7 @@ PrintFilament parse_print_filament(NSDictionary *d)
 {
 	PrintFilament f;
 	f.idx = integer(d, @"idx").value_or(0);
-	f.material = str(d, @"material").substr(0, 32);
+	f.material = cut_utf8(str(d, @"material"), 32);
 	f.color = str(d, @"color").substr(0, 9);
 	f.ams_id = integer(d, @"ams_id");
 	f.slot_id = integer(d, @"slot_id");
@@ -168,6 +169,13 @@ std::optional<PrintInfo> parse_print(NSDictionary *d)
 		}
 	p.analyzed = flag(d, @"analyzed");
 	p.booked = flag(d, @"booked");
+	auto positive = [&](NSString *key) {
+		const auto v = int64(d, key);
+		return v && *v > 0 ? *v : int64_t(0);
+	};
+	p.started_ms = positive(@"started_at_ms");
+	p.ended_ms = positive(@"ended_at_ms");
+	p.prediction_s = positive(@"prediction_s");
 	for (id v in as_array(d[@"filaments"]))
 		if (NSDictionary *fd = as_dict(v); fd && p.filaments.size() < 64)
 			p.filaments.push_back(parse_print_filament(fd));
@@ -219,7 +227,7 @@ Printer parse_printer(NSDictionary *d)
 	}
 	for (id v in as_array(d[@"alerts"]))
 		if (NSDictionary *ad = as_dict(v); ad && p.alerts.size() < 16) {
-			Alert a{str(ad, @"code").substr(0, 16), str(ad, @"text").substr(0, 400)};
+			Alert a{str(ad, @"code").substr(0, 16), cut_utf8(str(ad, @"text"), 400)};
 			if (!a.code.empty())
 				p.alerts.push_back(std::move(a));
 		}

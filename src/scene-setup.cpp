@@ -135,7 +135,7 @@ void place(obs_sceneitem_t *item, const std::string &section, const Canvas &c)
 bool scene_has(obs_scene_t *scene, obs_source_t *src)
 {
 	const char *name = obs_source_get_name(src);
-	return name && obs_scene_find_source(scene, name);
+	return name && obs_scene_find_source_recursive(scene, name); // also inside groups
 }
 
 // Order from back to front

@@ -1,4 +1,6 @@
-// Receives "filmanhChat" ({ stil, nachrichten: [...] }) and "filmanhChatWeg" ({ weg: [{id}|{kanal}] }) from the plugin.
+// Receives "filmanhChat" ({ stil, nachrichten: [...] }), "filmanhChatWeg" ({ weg: [{id}|{kanal}] }) and
+// "filmanhUmfrage" (color poll: { titel, frage, offen, optionen: [{text, farbe, stimmen?, promille?, vorn?, richtig?}],
+// hinweis, sichtbarMs? } or { aus: true }) from the plugin.
 (() => {
 	"use strict";
 
@@ -6,11 +8,18 @@
 		String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 	const text = (v) => (typeof v === "string" ? v : "");
 	const zahl = (v, min, max, sonst) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : sonst);
-	const EIN = "cubic-bezier(.16, 1, .3, 1)";
+	const FEDER = "cubic-bezier(.34, 1.45, .64, 1)"; // slight overshoot
 	// Avatars only from YouTube/Google image hosts; otherwise the initial is shown
 	const BILD = /^https:\/\/(yt[0-9]\.ggpht\.com|yt[0-9]\.googleusercontent\.com|lh[0-9]\.googleusercontent\.com)\/[^\s"'<>]*$/;
 	const FARBE = /^#[0-9a-fA-F]{6}$/;
 	const TYPEN = ["text", "superchat", "supersticker", "member", "milestone", "gifting", "antwort"];
+
+	// The plugin says which language OBS runs in (stil.sprache)
+	const TEXTE = {
+		en: { neu: "New member", jubilaeum: "Member for {monate} months", geschenk: "gifts {anzahl} memberships" },
+		de: { neu: "Neues Mitglied", jubilaeum: "Seit {monate} Monaten Mitglied", geschenk: "verschenkt {anzahl} Mitgliedschaften" },
+	};
+	let T = document.documentElement.lang === "en" ? TEXTE.en : TEXTE.de;
 
 	const liste = document.getElementById("liste");
 	let stil = { maxNachrichten: 8, sichtbarMs: 90000 };
@@ -21,6 +30,7 @@
 			maxNachrichten: zahl(s.maxNachrichten, 1, 30, stil.maxNachrichten),
 			sichtbarMs: zahl(s.sichtbarMs, 0, 3600000, stil.sichtbarMs),
 		};
+		if (Object.hasOwn(TEXTE, text(s.sprache))) T = TEXTE[s.sprache];
 		const w = document.documentElement.style;
 		if (Number.isFinite(s.skalaProzent)) w.setProperty("--skala", String(zahl(s.skalaProzent, 50, 200, 100) / 100));
 		for (const [k, v] of [["akzent", "--akzent"], ["akzentTief", "--akzent-tief"]]) if (FARBE.test(text(s[k]))) w.setProperty(v, s[k]);
@@ -51,12 +61,9 @@
 		};
 	}
 
-	function logo() {
-		return `<svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect x="50" y="50" width="412" height="412" rx="92" fill="#1c1c22"/>
-			<circle cx="256" cy="256" r="121" fill="none" stroke="#3a3a44" stroke-width="52"/>
-			<circle cx="256" cy="256" r="121" fill="none" stroke="#7097ff" stroke-width="52" stroke-linecap="round" pathLength="100" stroke-dasharray="78 100" transform="rotate(-88 256 256)"/>
-			<circle cx="256" cy="256" r="29" fill="#eeeef4"/><circle cx="256" cy="256" r="12.5" fill="#131317"/></svg>`;
-	}
+	// FilMaNH logo in 3D (drei-d.js); it draws itself when the answer comes in
+	const D = window.FilmanhDreiD;
+	const logo = () => `<canvas class="logo3d" width="80" height="80" aria-hidden="true"></canvas>`;
 
 	function baue(n) {
 		const typ = TYPEN.includes(n.typ) ? n.typ : "text";
@@ -89,13 +96,14 @@
 		}
 		// If the avatar fails to load, the initial underneath shows through
 		el.querySelectorAll(".bild img").forEach((img) => img.addEventListener("error", () => img.remove()));
+		if (el.classList.contains("hervor")) el.insertAdjacentHTML("beforeend", `<div class="glanz"></div>`);
 		return el;
 	}
 
 	function entferne(el) {
 		if (!el.isConnected || el.dataset.weg) return;
 		el.dataset.weg = "1";
-		const a = el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-24px)" }], { duration: 400, easing: "ease-in", fill: "forwards" });
+		const a = el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-40px)", filter: "blur(4px)" }], { duration: 450, easing: "ease-in", fill: "forwards" });
 		a.finished.then(() => el.remove()).catch(() => el.remove());
 	}
 
@@ -103,7 +111,23 @@
 		if (!n || typeof n !== "object") return;
 		const el = baue(n);
 		liste.appendChild(el);
-		el.animate([{ opacity: 0, transform: "translateY(16px) scale(.97)" }, { opacity: 1, transform: "none" }], { duration: 450, easing: EIN });
+		// Comes in from the left with a little spring; highlighted ones get a light sweep
+		el.animate(
+			[
+				{ opacity: 0, transform: "translateX(-60px) scale(.94)", filter: "blur(6px)" },
+				{ opacity: 1, transform: "none", filter: "blur(0)" },
+			],
+			{ duration: 650, easing: FEDER }
+		);
+		const glanz = el.querySelector(".glanz");
+		if (glanz) glanz.animate([{ transform: "translateX(-120%)" }, { transform: "translateX(120%)" }], { duration: 1200, delay: 450, easing: "ease-in-out" });
+		const bild = el.querySelector(".bild");
+		if (bild) bild.animate([{ transform: "scale(.4)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 600, delay: 120, easing: FEDER, fill: "backwards" });
+		const zeichen = el.querySelector("canvas.logo3d");
+		if (zeichen && D) {
+			zeichen.width = zeichen.height = 80;
+			D.logoZeichnen(zeichen, 200, 900);
+		}
 		const da = [...liste.children].filter((c) => !c.dataset.weg);
 		for (const alt of da.slice(0, Math.max(0, da.length - stil.maxNachrichten))) entferne(alt);
 		if (stil.sichtbarMs > 0) setTimeout(() => entferne(el), stil.sichtbarMs);
@@ -118,11 +142,6 @@
 		}
 	}
 
-	// lang="en" on <html> switches the texts to English
-	const T = document.documentElement.lang === "en"
-		? { neu: "New member", jubilaeum: "Member for {monate} months", geschenk: "gifts {anzahl} memberships" }
-		: { neu: "Neues Mitglied", jubilaeum: "Seit {monate} Monaten Mitglied", geschenk: "verschenkt {anzahl} Mitgliedschaften" };
-
 	window.addEventListener("filmanhChat", (e) => {
 		const d = e.detail;
 		if (!d || typeof d !== "object") return;
@@ -131,5 +150,43 @@
 	});
 	window.addEventListener("filmanhChatWeg", (e) => weg(e.detail && e.detail.weg));
 
-	window.FilmanhChat = { hinzu, weg, setzeStil };
+	// ---------- Poll: pinned on top while open, then the votes with the right answer ----------
+
+	const umfrageEl = document.createElement("div");
+	umfrageEl.className = "umfrage";
+	document.body.appendChild(umfrageEl);
+	let umfrageZeit = 0;
+	const SAEULEN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6" /></svg>`;
+
+	function umfrage(d) {
+		clearTimeout(umfrageZeit);
+		if (!d || typeof d !== "object" || d.aus) {
+			umfrageEl.classList.remove("an");
+			return;
+		}
+		const offen = d.offen === true;
+		const optionen = (Array.isArray(d.optionen) ? d.optionen : []).slice(0, 4).filter((o) => o && typeof o === "object");
+		umfrageEl.classList.toggle("ergebnis", !offen);
+		umfrageEl.innerHTML =
+			`<div class="kopf"><span class="kachel">${SAEULEN}</span><span class="titel">${esc(d.titel)}</span></div>` +
+			`<div class="frage">${esc(d.frage)}</div><div class="optionen">` +
+			optionen
+				.map((o) => {
+					const farbe = FARBE.test(text(o.farbe)) ? o.farbe : "#8a90a0";
+					const klasse = (o.richtig === true ? " richtig" : "") + (o.vorn === true ? " vorn" : "");
+					const zahlen = offen
+						? ""
+						: `<span class="zahl">${Number.isFinite(o.stimmen) ? o.stimmen : "–"}</span>` +
+						  `<span class="balken"><i style="transform:scaleX(${zahl(o.promille, 0, 1000, 0) / 1000})"></i></span>`;
+					return `<div class="option${klasse}" style="--farbe:${farbe}"><span class="punkt"></span>` +
+						`<span class="name">${esc(o.text)}${o.richtig === true ? '<b class="haken">✓</b>' : ""}</span>${zahlen}</div>`;
+				})
+				.join("") +
+			`</div><div class="fuss">${esc(d.hinweis)}</div>`;
+		requestAnimationFrame(() => umfrageEl.classList.add("an"));
+		if (!offen) umfrageZeit = setTimeout(() => umfrageEl.classList.remove("an"), zahl(d.sichtbarMs, 3000, 120000, 25000));
+	}
+	window.addEventListener("filmanhUmfrage", (e) => umfrage(e.detail));
+
+	window.FilmanhChat = { hinzu, weg, setzeStil, umfrage };
 })();

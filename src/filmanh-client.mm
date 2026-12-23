@@ -2,7 +2,10 @@
 #import <Security/Security.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 
+#include "cancel.h"
 #include "filmanh-client.h"
 #include "filmanh-parse.h"
 
@@ -13,6 +16,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -148,6 +152,8 @@ using namespace std::chrono_literals;
 
 constexpr const char *kLoopback = "127.0.0.1";
 constexpr size_t kMaxLinkHosts = 8; // FilMaNH sends at most 6
+// A printer that drops out of the network in the middle of a print keeps its last values this long
+constexpr int64_t kPrinterGraceMs = 20 * 1000;
 
 int64_t now_ms()
 {
@@ -394,9 +400,10 @@ NSMutableURLRequest *api_request(const std::string &host, int port, NSString *me
 	return req;
 }
 
+// timeout: longest pause without data (s); total: limit for the whole answer (0 = the same)
 Response perform(NSURLSession *session, FMPinDelegate *pin, const std::string &host, int port, NSString *method,
 		 NSString *path, NSData *body, const std::string &token, const std::string &language, double timeout,
-		 const TaskTracker &track = {})
+		 const TaskTracker &track = {}, double total = 0)
 {
 	Response r;
 	NSMutableURLRequest *req = api_request(host, port, method, path, token, language, timeout, r.error);
@@ -426,19 +433,26 @@ Response perform(NSURLSession *session, FMPinDelegate *pin, const std::string &h
 		return r;
 	}
 	[task resume];
-	const bool timed_out =
-		dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)((timeout + 2) * NSEC_PER_SEC)));
-	if (timed_out) {
+	// In short steps, so that a cancelled task (see cancel.h) does not have to wait for the answer
+	const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>((total > 0 ? total : timeout) + 2);
+	bool finished = false, stopped = false;
+	while (!(finished = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) == 0)) {
+		stopped = cancelled();
+		if (stopped || std::chrono::steady_clock::now() >= until)
+			break;
+	}
+	if (!finished) {
 		[task cancel];
 		dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)));
 	}
 	if (track)
 		track(task, false);
-	if (timed_out) {
-		r.error = "Zeitüberschreitung";
+	if (!finished) {
+		r.error = stopped ? "abgebrochen" : "Zeitüberschreitung";
 		return r;
 	}
-	if (response) {
+	// A connection that breaks off in the middle also has a response, but not the whole answer
+	if (response && !error) {
 		r.reached = true;
 		r.status = response.statusCode;
 		r.body = data ?: [NSData data];
@@ -458,6 +472,32 @@ std::string error_message(NSData *body)
 		return {};
 	id m = obj[@"message"];
 	return [m isKindOfClass:NSString.class] ? std_string(m) : std::string();
+}
+
+// Loopback or one of this Mac's own addresses
+bool own_address(const std::string &host)
+{
+	@autoreleasepool {
+		const std::string h = std_string(comparable_host(ns(host)));
+		if (h == "localhost" || h == "::1" || h.rfind("127.", 0) == 0)
+			return true;
+		ifaddrs *list = nullptr;
+		if (getifaddrs(&list) != 0)
+			return false;
+		bool own = false;
+		for (ifaddrs *a = list; a && !own; a = a->ifa_next) {
+			if (!a->ifa_addr || !(a->ifa_flags & IFF_UP))
+				continue;
+			char text[INET6_ADDRSTRLEN] = "";
+			if (a->ifa_addr->sa_family == AF_INET)
+				inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in *>(a->ifa_addr)->sin_addr, text, sizeof(text));
+			else if (a->ifa_addr->sa_family == AF_INET6)
+				inet_ntop(AF_INET6, &reinterpret_cast<sockaddr_in6 *>(a->ifa_addr)->sin6_addr, text, sizeof(text));
+			own = *text && h == text;
+		}
+		freeifaddrs(list);
+		return own;
+	}
 }
 
 void add_unique(std::vector<std::string> &list, const std::string &host)
@@ -573,6 +613,8 @@ struct Client::Impl {
 	NSData *last_body = nil; // identical response: no redraw
 	Status status;
 	std::string last_host;
+	bool last_host_own = false; // last_host is this Mac
+	std::map<std::string, int64_t> dropped; // serial -> since when a printing printer is missing (grace)
 	std::atomic<uint64_t> generation{1};
 
 	// In-flight requests (guarded by mutex); stop() cancels them so OBS does not wait for timeouts on shutdown
@@ -645,6 +687,27 @@ struct Client::Impl {
 		pin = [[FMPinDelegate alloc] initWithFingerprint:ns(fingerprint)];
 		session = make_session(pin);
 		session_fingerprint = fingerprint;
+	}
+
+	// A printing printer that is briefly disconnected keeps its last values (picture, model and status would
+	// otherwise vanish for a few seconds). Call with mutex held; true if what is shown differs from the answer now
+	// in another way than before.
+	bool bridge_gaps(Snapshot &s)
+	{
+		const auto before = dropped;
+		for (auto &p : s.printers) {
+			const Printer *prev = snapshot ? snapshot->find(p.serial) : nullptr;
+			if (p.connected || !prev || !prev->connected || !prev->printing()) {
+				dropped.erase(p.serial);
+				continue;
+			}
+			const auto it = dropped.emplace(p.serial, s.received_ms).first;
+			if (s.received_ms - it->second < kPrinterGraceMs && s.received_ms >= it->second)
+				p = *prev;
+			else
+				dropped.erase(it);
+		}
+		return dropped != before;
 	}
 
 	void run();
@@ -751,6 +814,7 @@ bool Client::Impl::poll(const Pairing &p, uint64_t epoch)
 			break;
 		}
 		s.received_ms = now_ms();
+		const bool own = host != preferred && own_address(host);
 
 		// Remember the addresses FilMaNH reports, in case its local network address changes
 		std::optional<Pairing> changed;
@@ -769,11 +833,15 @@ bool Client::Impl::poll(const Pairing &p, uint64_t epoch)
 			std::lock_guard<std::mutex> lock(mutex);
 			if (epoch != pairing_epoch)
 				return true;
-			last_host = host;
+			if (last_host != host) {
+				last_host = host;
+				last_host_own = own;
+			}
 			if (!s.computer.empty())
 				status.computer = s.computer;
+			const bool gap = bridge_gaps(s);
 			// Identical response: replace the snapshot (new timestamp) but do not report a change
-			const bool same = last_body && [last_body isEqualToData:r.body];
+			const bool same = !gap && last_body && [last_body isEqualToData:r.body];
 			last_body = r.body;
 			snapshot = std::make_shared<const Snapshot>(std::move(s));
 			if (!same)
@@ -875,9 +943,27 @@ bool Client::paired() const
 	return impl->pairing.has_value();
 }
 
+bool Client::on_this_mac() const
+{
+	if (getenv("FILMANH_TEST_REMOTE")) // tests: the mock on this Mac plays a station
+		return false;
+	std::lock_guard<std::mutex> lock(impl->mutex);
+	return impl->pairing && impl->last_host_own;
+}
+
+std::string Client::pairing_id() const
+{
+	std::lock_guard<std::mutex> lock(impl->mutex);
+	return impl->pairing ? impl->pairing->fingerprint.substr(0, 16) : std::string();
+}
+
 uint64_t Client::generation() const
 {
 	return impl->generation.load();
+}
+
+namespace {
+constexpr double kFileIdle = 20, kFileTotal = 600; // print files: longest pause without data, limit in total (s)
 }
 
 std::optional<std::vector<uint8_t>> Client::fetch_print_file(int64_t job_id, const std::string &name,
@@ -900,14 +986,17 @@ std::optional<std::vector<uint8_t>> Client::fetch_print_file(int64_t job_id, con
 	std::optional<std::vector<uint8_t>> out;
 	@autoreleasepool {
 		FMPinDelegate *pin = [[FMPinDelegate alloc] initWithFingerprint:ns(p->fingerprint)];
-		NSURLSession *session = make_session(pin, 120);
+		// Slow Wi-Fi: as long as data keeps coming, a large 3D file may take its time
+		NSURLSession *session = make_session(pin, kFileTotal, kFileIdle);
 		NSString *path = [NSString stringWithFormat:@"/v1/print/%lld/%s", (long long)job_id, name.c_str()];
 		for (const auto &host : impl->hosts_for(*p, preferred)) {
-			Response r = perform(session, pin, host, p->port, @"GET", path, nil, p->token, language, 60,
-					     impl->tracker());
+			if (cancelled() || impl->is_stopping())
+				break;
+			Response r = perform(session, pin, host, p->port, @"GET", path, nil, p->token, language, kFileIdle,
+					     impl->tracker(), kFileTotal);
 			if (!r.reached)
 				continue;
-			if (r.status == 200 && r.body.length <= max_bytes) {
+			if (r.status == 200 && r.body.length > 0 && r.body.length <= max_bytes) {
 				const auto *b = static_cast<const uint8_t *>(r.body.bytes);
 				out.emplace(b, b + r.body.length);
 			}
@@ -1142,6 +1231,8 @@ PairOutcome Client::pair(const std::string &text, const std::string &device_name
 				impl->snapshot.reset();
 				impl->last_body = nil;
 				impl->last_host = host;
+				impl->last_host_own = own_address(host);
+				impl->dropped.clear();
 				impl->status.computer = p.computer;
 				impl->set_status(Link::Connecting);
 				impl->poked = true;
@@ -1179,6 +1270,8 @@ void Client::unpair()
 			impl->snapshot.reset();
 			impl->last_body = nil;
 			impl->last_host.clear();
+			impl->last_host_own = false;
+			impl->dropped.clear();
 			impl->set_status(Link::Unpaired);
 		}
 		delete_pairing(storage);

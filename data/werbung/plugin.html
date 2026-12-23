@@ -9,6 +9,7 @@
 	<body>
 		<div class="buehne" id="buehne"></div>
 		<script src="qrcode.js"></script>
+		<script src="drei-d.js"></script>
 		<script src="spots.js"></script>
 		<script>
 			const buehne = document.getElementById("buehne");
@@ -24,6 +25,7 @@
 			passe();
 			window.addEventListener("filmanhSpot", (e) => FilmanhWerbung.zeigeDaten(e.detail));
 			window.addEventListener("filmanhStopp", (e) => FilmanhWerbung.stopp(Boolean(e.detail && e.detail.sofort)));
+			window.addEventListener("filmanhHinweis", (e) => FilmanhWerbung.hinweis(e.detail));
 		</script>
 	</body>
 </html>

@@ -1,6 +1,13 @@
+/* Numbers as in the FilMaNH videos (JetBrains Mono, OFL: data/design/JetBrainsMono-OFL.txt) */
+@font-face {
+	font-family: "FilMaNH Zahlen";
+	src: url("../design/jetbrains-mono-700.woff2") format("woff2");
+	font-weight: 700;
+}
+
 :root {
-	--grund: rgba(16, 17, 21, 0.86);
-	--rand: rgba(255, 255, 255, 0.09);
+	--glas-oben: rgba(20, 28, 52, 0.86);
+	--glas-unten: rgba(8, 11, 22, 0.92);
 	--textfarbe: #f3f5f8;
 	--leise: #a3aab8;
 	--akzent: #7c9cff;
@@ -28,7 +35,7 @@ body {
 	height: calc(100% / var(--skala));
 	zoom: var(--skala);
 	box-sizing: border-box;
-	padding: 14px;
+	padding: 18px;
 	display: flex;
 	flex-direction: column;
 	justify-content: flex-end;
@@ -38,20 +45,38 @@ body {
 	mask-image: linear-gradient(to bottom, transparent 0, #000 70px);
 }
 
+/* ---------- Message: dark glass with a thin lit edge ---------- */
+
 .nachricht {
+	--ton: var(--akzent);
 	flex: none;
+	position: relative;
 	display: flex;
 	align-items: flex-start;
 	gap: 12px;
-	padding: 10px 14px;
-	border-radius: 18px;
-	background: var(--grund);
-	border: 1px solid var(--rand);
-	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+	padding: 11px 15px;
+	border-radius: 20px;
+	background:
+		linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 50%),
+		linear-gradient(160deg, var(--glas-oben), var(--glas-unten));
+	border: 1px solid color-mix(in srgb, var(--ton) 28%, transparent);
+	box-shadow:
+		0 10px 28px rgba(0, 0, 0, 0.4),
+		inset 0 1px 0 rgba(255, 255, 255, 0.1);
 	color: var(--textfarbe);
 	font-size: 20px;
 	line-height: 1.3;
+	overflow: hidden;
 	overflow-wrap: anywhere;
+}
+
+/* Light sweep for highlighted messages */
+.glanz {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.22) 48%, transparent 66%);
+	transform: translateX(-120%);
 }
 
 .bild {
@@ -61,6 +86,9 @@ body {
 	height: 38px;
 	border-radius: 50%;
 	overflow: hidden;
+	box-shadow:
+		0 0 0 2px color-mix(in srgb, var(--ton) 55%, transparent),
+		0 0 12px color-mix(in srgb, var(--ton) 35%, transparent);
 }
 
 .bild b,
@@ -90,11 +118,11 @@ body {
 	font-size: 16px;
 	font-weight: 650;
 	color: var(--leise);
-	margin-bottom: 1px;
+	margin-bottom: 2px;
 }
 
 .rolle-mitglied .name {
-	color: #3ecf6e;
+	color: #4ade80;
 }
 
 .rolle-moderator .name {
@@ -103,6 +131,18 @@ body {
 
 .rolle-inhaber .name {
 	color: #ffd166;
+}
+
+.rolle-mitglied {
+	--ton: #4ade80;
+}
+
+.rolle-moderator {
+	--ton: #7c9cff;
+}
+
+.rolle-inhaber {
+	--ton: #ffd166;
 }
 
 .abzeichen {
@@ -117,9 +157,21 @@ body {
 	white-space: pre-wrap;
 }
 
+/* ---------- Highlighted: Super Chat, members, answers ---------- */
+
 .hervor {
 	flex-direction: column;
-	gap: 6px;
+	gap: 7px;
+	border-width: 1.5px;
+	border-color: color-mix(in srgb, var(--ton) 70%, transparent);
+	background:
+		linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 50%),
+		linear-gradient(160deg, color-mix(in srgb, var(--ton) 40%, var(--glas-oben)), var(--glas-unten) 78%);
+	box-shadow:
+		0 10px 28px rgba(0, 0, 0, 0.4),
+		0 0 26px color-mix(in srgb, var(--ton) 30%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.16),
+		inset 0 0 24px color-mix(in srgb, var(--ton) 16%, transparent);
 }
 
 .hervor .kopf {
@@ -140,25 +192,27 @@ body {
 }
 
 .superchat {
-	--farbe: #1e88e5;
-	border: 2px solid var(--farbe);
-	background: linear-gradient(180deg, color-mix(in srgb, var(--farbe) 38%, rgba(16, 17, 21, 0.9)), var(--grund) 75%);
+	--ton: var(--farbe, #1e88e5);
 }
 
 .superchat .betrag {
 	flex: none;
-	font-weight: 750;
-	font-size: 19px;
-	padding: 3px 10px;
+	font-family: "FilMaNH Zahlen", ui-monospace, "SF Mono", Menlo, monospace;
+	font-weight: 700;
+	font-size: 18px;
+	word-spacing: -0.3em;
+	padding: 4px 11px;
 	border-radius: 999px;
-	background: var(--farbe);
+	background: linear-gradient(180deg, color-mix(in srgb, var(--ton) 100%, #fff 18%), var(--ton));
 	color: #fff;
-	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+	box-shadow:
+		0 0 14px color-mix(in srgb, var(--ton) 60%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .mitglied {
-	border: 2px solid #2aa956;
-	background: linear-gradient(180deg, rgba(42, 169, 86, 0.32), var(--grund) 75%);
+	--ton: #2aa956;
 }
 
 .mitglied .text b {
@@ -166,19 +220,23 @@ body {
 }
 
 .antwort {
-	border: 2px solid var(--akzent);
-	background: linear-gradient(180deg, color-mix(in srgb, var(--akzent) 26%, rgba(16, 17, 21, 0.9)), var(--grund) 80%);
+	--ton: var(--akzent);
 }
 
-.antwort .logo {
-	width: 30px;
-	height: 30px;
+.antwort .logo3d {
+	width: 34px;
+	height: 34px;
 	flex: none;
+	margin: -3px -2px -3px -4px;
+	filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
 }
 
 .antwort .befehl {
-	font-weight: 750;
+	font-family: "FilMaNH Zahlen", ui-monospace, "SF Mono", Menlo, monospace;
+	font-weight: 700;
+	font-size: 18px;
 	color: var(--akzent);
+	text-shadow: 0 0 10px color-mix(in srgb, var(--akzent) 50%, transparent);
 }
 
 .antwort .fuer {
@@ -191,4 +249,159 @@ body {
 
 .antwort .text {
 	font-weight: 600;
+}
+
+/* ---------- Poll: glass card pinned on top ---------- */
+
+.umfrage {
+	position: absolute;
+	top: 18px;
+	left: 18px;
+	width: calc((100% - 36px) / var(--skala));
+	max-width: 520px;
+	zoom: var(--skala);
+	box-sizing: border-box;
+	padding: 14px 16px 12px;
+	border-radius: 22px;
+	background:
+		linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 45%),
+		linear-gradient(160deg, var(--glas-oben), var(--glas-unten));
+	border: 1px solid color-mix(in srgb, var(--akzent) 40%, transparent);
+	box-shadow:
+		0 14px 34px rgba(0, 0, 0, 0.45),
+		0 0 26px color-mix(in srgb, var(--akzent) 22%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.12);
+	color: var(--textfarbe);
+	opacity: 0;
+	transform: translateY(-14px) scale(0.97);
+	transition:
+		opacity 420ms ease,
+		transform 520ms cubic-bezier(0.34, 1.45, 0.64, 1);
+	pointer-events: none;
+}
+
+.umfrage.an {
+	opacity: 1;
+	transform: none;
+}
+
+.umfrage .kopf {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	font-size: 14px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--leise);
+}
+
+.umfrage .kachel {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 9px;
+	background: linear-gradient(160deg, var(--akzent), var(--akzent-tief));
+	box-shadow: 0 0 14px color-mix(in srgb, var(--akzent) 45%, transparent);
+}
+
+.umfrage .kachel svg {
+	width: 17px;
+	height: 17px;
+	fill: none;
+	stroke: #fff;
+	stroke-width: 3;
+	stroke-linecap: round;
+}
+
+.umfrage .frage {
+	margin: 8px 0 10px;
+	font-size: 22px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.umfrage .optionen {
+	display: grid;
+	gap: 7px;
+}
+
+.umfrage .option {
+	display: grid;
+	grid-template-columns: 16px 1fr auto;
+	align-items: center;
+	column-gap: 10px;
+	row-gap: 5px;
+	padding: 7px 11px;
+	border-radius: 13px;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.07);
+	font-size: 19px;
+	transition: opacity 400ms ease;
+}
+
+.umfrage .punkt {
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--farbe);
+	box-shadow:
+		0 0 0 2px rgba(255, 255, 255, 0.18),
+		0 0 10px color-mix(in srgb, var(--farbe) 60%, transparent);
+}
+
+.umfrage .name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.umfrage .zahl {
+	font-family: "FilMaNH Zahlen", ui-monospace, monospace;
+	font-size: 18px;
+}
+
+.umfrage .balken {
+	grid-column: 1 / -1;
+	height: 6px;
+	border-radius: 3px;
+	background: rgba(255, 255, 255, 0.08);
+	overflow: hidden;
+}
+
+.umfrage .balken i {
+	display: block;
+	height: 100%;
+	border-radius: 3px;
+	background: var(--farbe);
+	transform-origin: left center;
+	animation: umfrage-wachsen 1100ms cubic-bezier(0.2, 0.8, 0.2, 1) 250ms both;
+}
+
+@keyframes umfrage-wachsen {
+	from {
+		transform: scaleX(0);
+	}
+}
+
+.umfrage.ergebnis .option:not(.richtig) {
+	opacity: 0.55;
+}
+
+.umfrage .option.richtig {
+	border-color: color-mix(in srgb, #4ade80 70%, transparent);
+	box-shadow: 0 0 18px rgba(74, 222, 128, 0.3);
+}
+
+.umfrage .haken {
+	margin-left: 8px;
+	color: #4ade80;
+	font-weight: 800;
+}
+
+.umfrage .fuss {
+	margin-top: 10px;
+	font-size: 15px;
+	color: var(--leise);
 }

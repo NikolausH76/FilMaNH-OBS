@@ -63,6 +63,11 @@ void scenes_defaults(obs_data_t *s)
 	obs_data_set_default_bool(s, "scene_switch", false);
 	obs_data_set_default_bool(s, "scene_only_live", true);
 	obs_data_set_default_int(s, "scene_finished_delay", 30);
+	// Curtain (vorhang.cpp): wipe on automatic scene switches, intro at stream start, outro before the auto stop
+	obs_data_set_default_bool(s, "fx_wipe", true);
+	obs_data_set_default_bool(s, "fx_intro", true);
+	obs_data_set_default_bool(s, "fx_outro", true);
+	obs_data_set_default_bool(s, "fx_finale", true); // finale of the 3D model and the result card at the print end
 	for (const char *key : {"scene_printing", "scene_problem", "scene_finished"})
 		obs_data_set_default_string(s, key, "");
 }
@@ -74,6 +79,7 @@ void youtube_defaults(obs_data_t *s)
 	obs_data_set_default_int(s, "yt_hours", 4);
 	obs_data_set_default_bool(s, "yt_write", false);
 	obs_data_set_default_bool(s, "yt_testing", true);
+	obs_data_set_default_bool(s, "yt_chapters", true); // chapters in the description after the stream
 	obs_data_set_default_string(s, "yt_video_id", "");
 }
 

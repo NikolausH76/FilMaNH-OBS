@@ -1,4 +1,5 @@
 #include "werbung-format.h"
+#include "utf8.h"
 
 #import <Foundation/Foundation.h>
 
@@ -44,7 +45,7 @@ std::string format_money(int64_t minor, const std::string &currency)
 		f.maximumFractionDigits = 2;
 		std::string out = utf8([f stringFromNumber:value]);
 		if (!currency.empty())
-			out += " " + currency.substr(0, 8);
+			out += " " + filmanh::cut_utf8(currency, 8);
 		return out;
 	}
 }

@@ -3,6 +3,8 @@
 // after 10 minutes.
 #pragma once
 
+#include "cancel.h"
+
 #include <obs.h>
 
 #include <cstdint>
@@ -24,12 +26,14 @@ private:
 	// OBS may destroy the source itself on shutdown (before the plugin); then only forget the pointer.
 	static void destroyed(void *data, calldata_t *);
 	void release();
+	void end_upload(); // ends a running download, waits for the rest of the upload task
 	obs_source_t *model_ = nullptr;
 	std::string serial_, video_id_, logo_;
 	int64_t job_id_ = 0;
 	double waited_ = 0;
 	double settle_ = 0;
 	std::future<void> upload_;
+	filmanh::CancelFlag cancel_ = filmanh::make_cancel();
 };
 
 } // namespace filmanh_obs

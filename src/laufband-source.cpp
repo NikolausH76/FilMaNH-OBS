@@ -9,7 +9,9 @@
 #include "source-common.h"
 #include "source-props.h"
 #include "spot-common.h"
+#include "tippspiel.h"
 #include "werbung-format.h"
+#include "youtube-client.h"
 
 #include <algorithm>
 #include <atomic>
@@ -78,6 +80,7 @@ struct Ticker {
 	double offline_s = 0; // how long the printing printer has been disconnected
 	std::string job_key;
 	int64_t job_since_ms = 0; // print files from here on (start observed), else the last days
+	filmanh::CancelFlag cancel = filmanh::make_cancel();
 	std::future<JobInfo> job_pending;
 	std::string job_pending_key; // print the pending search belongs to
 	JobInfo job;
@@ -88,6 +91,7 @@ struct Ticker {
 struct Part {
 	std::string t, farbe;
 	bool leise = false, wert = false;
+	int stufe = -1; // spool fill level 1..4 for the swatch, -1 unknown
 };
 
 struct Item {
@@ -106,9 +110,18 @@ std::string trimmed(const std::string &s)
 	return s.substr(a, s.find_last_not_of(' ') - a + 1);
 }
 
+// Fill level of a spool as the ticker draws it (same steps as the status panel): 1 (almost empty) .. 4 (full)
+int level_of(const filmanh::Spool *s)
+{
+	if (!s)
+		return -1;
+	const double full = s->nominal_g > 0 ? s->nominal_g : s->initial_g > 0 ? s->initial_g : 1000.0;
+	return std::clamp(int(std::ceil(std::max(0.0, s->remaining_g) / full * 4 - 0.25)), 1, 4);
+}
+
 // {swatch} becomes a color dot. Sections separated by "·" are dropped entirely when one of their placeholders is
 // empty (e.g. no finish time).
-std::vector<Part> parts_of(const std::string &tpl, const Values &values, const std::string &swatch = {})
+std::vector<Part> parts_of(const std::string &tpl, const Values &values, const std::string &swatch = {}, int level = -1)
 {
 	auto value_of = [&](const std::string &key, bool &known) -> std::string {
 		for (const auto &[k, v] : values)
@@ -140,7 +153,7 @@ std::vector<Part> parts_of(const std::string &tpl, const Values &values, const s
 			const std::string key = section.substr(open + 1, close - open - 1);
 			if (key == "swatch") {
 				if (!swatch.empty())
-					parts.push_back({{}, swatch, false, false});
+					parts.push_back({{}, swatch, false, false, level});
 			} else {
 				bool known = false;
 				const std::string v = value_of(key, known);
@@ -400,6 +413,17 @@ std::vector<Item> build_items(Ticker *t, const filmanh::Snapshot &snap, const fi
 	if (st.show_progress) {
 		if (!p.job.empty())
 			add(items, "job", parts_of(T("Ticker.Job"), {{"job", p.job}}));
+		// Guessing game: only while viewers can write in the chat
+		if (const filmanh::PrintInfo *pr = p.current_print();
+		    pr && tipps::enabled() && youtube::Client::shared().status().state == youtube::State::Connected)
+			if (const auto s = tipps::standing(pr->job_id, pr->started_ms)) {
+				const std::string count = s->count == 1 ? std::string(T("Ticker.Tips.One"))
+							: fill(T("Ticker.Tips.Count"), {{"n", std::to_string(s->count)}});
+				const std::string leader = s->leader.empty() ? "" : s->leader + " (" + s->leader_guess + ")";
+				add(items, "tipps",
+				    parts_of(T(s->open ? "Ticker.Tips.Open" : "Ticker.Tips.Closed"),
+					     {{"count", s->count ? count : ""}, {"leader", leader}}));
+			}
 		// Remaining time as FilMaNH shows it (1.2.7+ applies a learned correction factor)
 		const auto left = p.remaining_min_corrected ? p.remaining_min_corrected : p.remaining_min;
 		if (p.state == "PREPARE")
@@ -441,7 +465,7 @@ std::vector<Item> build_items(Ticker *t, const filmanh::Snapshot &snap, const fi
 				      {"n", std::to_string(v.layers_left)},
 				      {"printed", v.printed_g > 0 ? format_grams(v.printed_g) : std::string("0 g")},
 				      {"planned", format_grams(v.planned_g)}},
-				     v.swatch));
+				     v.swatch, level_of(v.spool)));
 		}
 
 	if (st.show_change && layer > 0 && pr && pr->next_layer && pr->next_idx) {
@@ -452,7 +476,7 @@ std::vector<Item> build_items(Ticker *t, const filmanh::Snapshot &snap, const fi
 			add(items, "change",
 			    parts_of(T("Ticker.Change"),
 				     {{"name", v->name}, {"at", std::to_string(at)}, {"in", pr->next_in_min && *pr->next_in_min > 0 ? duration_text(*pr->next_in_min) : std::string()}},
-				     v->swatch));
+				     v->swatch, level_of(v->spool)));
 	} else if (st.show_change && layer > 0)
 		for (const auto &ch : t->job.layers.changes) {
 			if (ch.layer <= uint32_t(layer))
@@ -468,7 +492,7 @@ std::vector<Item> build_items(Ticker *t, const filmanh::Snapshot &snap, const fi
 				in = duration_text(*p.remaining_min - *ch.min_left);
 			add(items, "change",
 			    parts_of(T("Ticker.Change"), {{"name", v->name}, {"at", std::to_string(ch.layer)}, {"in", in}},
-				     v->swatch));
+				     v->swatch, level_of(v->spool)));
 			break;
 		}
 
@@ -525,7 +549,7 @@ std::vector<Item> build_items(Ticker *t, const filmanh::Snapshot &snap, const fi
 					      {"layer", empty_at},
 					      {"in", x->empty_in_min && *x->empty_in_min > 0 ? duration_text(*x->empty_in_min) : std::string()},
 					      {"missing", missing >= 1 ? format_grams(missing) : std::string()}},
-					     v.swatch),
+					     v.swatch, level_of(v.spool)),
 				    "warnung");
 			} else if (x->have_g < x->need_g && !x->backup_ids.empty() && x->empty_at_layer) {
 				// Enough only with the backup spool in the AMS: announce when it takes over
@@ -535,7 +559,7 @@ std::vector<Item> build_items(Ticker *t, const filmanh::Snapshot &snap, const fi
 						if (!spare && sl.spool_id && std::find(x->backup_ids.begin(), x->backup_ids.end(), *sl.spool_id) != x->backup_ids.end())
 							spare = &sl;
 				add(items, id,
-				    parts_of(T("Ticker.Spare"), {{"name", v.name}, {"layer", empty_at}, {"slot", spare ? slot_label(p, *spare) : std::string()}}, v.swatch));
+				    parts_of(T("Ticker.Spare"), {{"name", v.name}, {"layer", empty_at}, {"slot", spare ? slot_label(p, *spare) : std::string()}}, v.swatch, level_of(v.spool)));
 			}
 		}
 	if (st.show_warnings)
@@ -564,11 +588,11 @@ std::vector<Item> build_items(Ticker *t, const filmanh::Snapshot &snap, const fi
 			if (spare_slot && spare >= missing)
 				add(items, "short-" + std::to_string(v.idx),
 				    parts_of(T("Ticker.Short.Spare"), {{"name", v.name}, {"slot", slot_label(p, *spare_slot)}},
-					     v.swatch),
+					     v.swatch, level_of(v.spool)),
 				    "warnung");
 			else
 				add(items, "short-" + std::to_string(v.idx),
-				    parts_of(T("Ticker.Short"), {{"name", v.name}, {"missing", format_grams(missing)}}, v.swatch),
+				    parts_of(T("Ticker.Short"), {{"name", v.name}, {"missing", format_grams(missing)}}, v.swatch, level_of(v.spool)),
 				    "warnung");
 		}
 	return items;
@@ -590,13 +614,13 @@ std::vector<Item> sample_items()
 	add(items, "color-0",
 	    parts_of(T("Ticker.Color"), {{"name", T("Ticker.Sample.ColorA")}, {"n", "87"}, {"printed", format_grams(42)},
 					 {"planned", format_grams(118)}},
-		     a));
+		     a, 3));
 	add(items, "color-1",
 	    parts_of(T("Ticker.Color"), {{"name", T("Ticker.Sample.ColorB")}, {"n", "412"}, {"printed", format_grams(179)},
 					 {"planned", format_grams(486)}},
-		     b));
+		     b, 4));
 	add(items, "change",
-	    parts_of(T("Ticker.Change"), {{"name", T("Ticker.Sample.ColorB")}, {"at", "230"}, {"in", duration_text(18)}}, b));
+	    parts_of(T("Ticker.Change"), {{"name", T("Ticker.Sample.ColorB")}, {"at", "230"}, {"in", duration_text(18)}}, b, 4));
 	add(items, "cost",
 	    parts_of(T("Ticker.Cost.Full"), {{"so_far", format_money(231, "EUR")}, {"total", format_money(690, "EUR")},
 					     {"material", format_money(585, "EUR")}, {"energy", format_money(85, "EUR")},
@@ -605,7 +629,7 @@ std::vector<Item> sample_items()
 	    parts_of(T("Ticker.Humidity"), {{"unit", unit_name("ams", 0, true)}, {"humidity", "18 %"},
 					    {"temp", temperature_text(27.0)}}));
 	add(items, "short-1",
-	    parts_of(T("Ticker.Short"), {{"name", T("Ticker.Sample.ColorB")}, {"missing", format_grams(35)}}, b), "warnung");
+	    parts_of(T("Ticker.Short"), {{"name", T("Ticker.Sample.ColorB")}, {"missing", format_grams(35)}}, b, 1), "warnung");
 	return items;
 }
 
@@ -625,6 +649,8 @@ std::string items_json(const std::vector<Item> &items)
 				j.raw("leise", "true");
 			if (p.wert)
 				j.raw("wert", "true");
+			if (!p.farbe.empty() && p.stufe >= 0)
+				j.num("stufe", p.stufe);
 			parts += (k ? "," : "") + j.done();
 		}
 		out += (i ? "," : "") +
@@ -707,7 +733,7 @@ void ticker_tick(void *data, float seconds)
 		q.job_id = p->current_print() ? p->current_print()->job_id : 0;
 		try {
 			t->job_pending_key = t->job_key;
-			t->job_pending = std::async(std::launch::async, lookup_job_layers, q);
+			t->job_pending = std::async(std::launch::async, lookup_job_layers, q, t->cancel);
 		} catch (...) {
 		}
 	}
@@ -843,6 +869,7 @@ void ticker_destroy(void *data)
 {
 	auto *t = static_cast<Ticker *>(data);
 	t->page.destroy();
+	t->cancel->store(true);
 	if (t->job_pending.valid())
 		t->job_pending.wait();
 	delete t;

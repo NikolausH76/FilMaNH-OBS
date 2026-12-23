@@ -26,9 +26,13 @@ light, with adjustable opacity and accent colour. Either a fixed printer or auto
 
 <img src="docs/bilder/3d-modell.jpg" width="520" alt="3D model of a running print">
 
-The toolpaths of the running print as a rotating 3D model that grows layer by layer: what’s printed in the real filament
-colours, the rest pale, with the build plate below. Rotation speed, viewing angle, size, prime tower and antialiasing are
-adjustable.
+The toolpaths of the running print as a 3D model that grows with the print, layer by layer: what’s printed as glossy
+plastic strands in the real filament colours, the current layer glowing, the rest as a blue hologram above, and below it a
+glass build plate with a reflection. The camera moves calmly around the model and regularly flies close to the nozzle,
+which redraws the current layer. When the print is done, the model builds up once more as a finale. Rotation speed,
+viewing angle, size, prime tower, close-up and antialiasing are adjustable.
+
+<img src="docs/bilder/3d-duese.jpg" width="520" alt="Close-up: the nozzle redraws the current layer">
 
 ## Ticker
 
@@ -50,10 +54,19 @@ New values appear the next time an entry comes around, so nothing jumps while it
 
 <img src="docs/bilder/ereignisse.png" width="520" alt="Event overlays">
 
-Short overlays when something happens during the print: print start, 25, 50 and 75 %, last layer, colour change, spool
-almost empty, pause and resume, cancelled, finished. From YouTube: Super Chats and Super Stickers, new members, membership
+Short overlays when something happens during the print: print start, 25, 50 and 75 %, last layer, “Almost done!” five
+minutes before the end, colour change, spool almost empty, resumed after a pause, finished. From YouTube: Super Chats and Super Stickers, new members, membership
 milestones and gifted memberships. Each event can be turned off, and title and text can be changed (with placeholders such
 as `{job}`, `{percent}` and `{time}`). Events that happen at the same time are shown one after another.
+
+When the print stands still, a notice stays until it goes on: pause or cancelled, with the reason from the printer (such as
+“filament has run out”) and the time that has passed since. If the camera picture freezes, it is dimmed and a notice says
+that the camera is reconnecting.
+
+At the end of the print, a **result card** shows print time, layers, filament per colour, cost, how much of it was purging
+and prime tower, and how close FilMaNH’s forecast was compared with the slicer’s.
+
+<img src="docs/bilder/ergebniskarte.png" width="520" alt="Result card at the end of the print">
 
 ## YouTube chat
 
@@ -67,6 +80,12 @@ The YouTube live chat in the style of the other overlays, to place and scale as 
 - Filters: hide messages with links, blocked words, members only
 - **Commands** answered with data from FilMaNH: `!filament`, `!print`, `!time`, `!cost`, `!temp`, `!printer`, `!commands` –
   as a card in the stream, optionally also in the YouTube chat
+- **Guessing game**: viewers type `!tip 21:35` or `!tip +2:15` to guess when the print will be done (until it is half
+  done). The ticker shows who is closest to the forecast; the result card names the winner.
+- **Poll** (optional): before a colour change, a YouTube poll asks “Which color comes next?”; at the change, the stream
+  shows the votes and the right colour
+
+<img src="docs/bilder/umfrage.png" width="360" alt="Colour poll with the result in the stream">
 
 ## Start and end the stream automatically
 
@@ -82,9 +101,19 @@ stream; YouTube closes the broadcast by itself.
 - Each print once: if you end the stream by hand, it doesn’t come back for that print.
 - If OBS crashes during a print, the same broadcast continues after the restart.
 - Scenes switch by themselves: one for printing, one for pause or cancelled, one for finished.
+- The end waits for the finale: the model and the result card are shown before the stream closes.
+- **Chapters**: after the stream, the moments of the print (start, first layer, 25/50/75 %, pause, finished, result) are
+  added to the description as timestamps; YouTube turns them into chapters. Your own text stays.
 - A window tells you when something doesn’t work – and a day before the YouTube sign-in expires.
 
 <img src="docs/bilder/fenster-automatik.png" width="640" alt="Tools › FilMaNH window: stream automation">
+
+## Transitions
+
+A wipe in the FilMaNH look runs across the picture on automatic scene switches. An intro opens the stream, an outro closes
+it with the name of the finished print. Each one can be turned off, and previewed in the window while you’re not live.
+
+<img src="docs/bilder/uebergang.jpg" width="520" alt="Intro at the start of the stream">
 
 ## Promotion for FilMaNH
 

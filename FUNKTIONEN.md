@@ -25,9 +25,14 @@ Drucker oder automatisch der, der gerade druckt.
 
 <img src="docs/bilder/3d-modell.jpg" width="520" alt="3D-Modell eines laufenden Drucks">
 
-Die Werkzeugwege des laufenden Drucks als drehendes 3D-Modell, das Schicht für Schicht mit dem Druck wächst:
-Gedrucktes in den echten Filamentfarben, der Rest blass, darunter die Druckplatte. Drehgeschwindigkeit,
-Blickwinkel, Größe, Spülturm und Kantenglättung sind einstellbar.
+Die Werkzeugwege des laufenden Drucks als 3D-Modell, das Schicht für Schicht mit dem Druck wächst: Gedrucktes als
+glänzende Kunststoff-Stränge in den echten Filamentfarben, die aktuelle Schicht glüht, der Rest steht als blaues
+Hologramm darüber, darunter eine gläserne Druckplatte mit Spiegelung. Die Kamera fährt ruhig ums Modell und fliegt
+regelmäßig an die Düse heran, die die aktuelle Schicht nachzeichnet. Ist der Druck fertig, baut sich das Modell als
+Finale noch einmal auf. Drehgeschwindigkeit, Blickwinkel, Größe, Spülturm, Nahaufnahme und Kantenglättung sind
+einstellbar.
+
+<img src="docs/bilder/3d-duese.jpg" width="520" alt="Nahaufnahme: Die Düse zeichnet die aktuelle Schicht nach">
 
 ## Laufband
 
@@ -49,11 +54,20 @@ Neue Werte erscheinen, wenn ein Eintrag das nächste Mal an der Reihe ist – wa
 
 <img src="docs/bilder/ereignisse.png" width="520" alt="Einblendungen bei Ereignissen">
 
-Kurze Einblendungen, wenn beim Druck etwas passiert: Druckstart, 25, 50 und 75 %, letzte Schicht, Farbwechsel, Spule
-fast leer, Pause und weiter, Abbruch, fertig. Dazu von YouTube: Super Chats und Super Sticker, neue Mitglieder,
-Mitglieds-Jubiläen und verschenkte Mitgliedschaften. Jedes Ereignis ist einzeln abschaltbar, Titel und Text sind frei
-einstellbar (mit Platzhaltern wie `{auftrag}`, `{prozent}`, `{restzeit}`, `{name}`, `{betrag}`). Was gleichzeitig
-passiert, kommt nacheinander.
+Kurze Einblendungen, wenn beim Druck etwas passiert: Druckstart, 25, 50 und 75 %, letzte Schicht, „Gleich fertig!“
+fünf Minuten vor dem Ende, Farbwechsel, Spule fast leer, weiter nach einer Pause, fertig. Dazu von YouTube: Super Chats
+und Super Sticker, neue Mitglieder, Mitglieds-Jubiläen und verschenkte Mitgliedschaften. Jedes Ereignis ist einzeln
+abschaltbar, Titel und Text sind frei einstellbar (mit Platzhaltern wie `{auftrag}`, `{prozent}`, `{restzeit}`, `{name}`,
+`{betrag}`). Was gleichzeitig passiert, kommt nacheinander.
+
+Steht der Druck still, bleibt ein Hinweis stehen, bis es weitergeht: Pause oder Abbruch mit dem Grund vom Drucker
+(etwa „Filament ist ausgegangen“) und der Zeit, die seitdem vergangen ist. Hängt das Kamerabild, wird es abgedunkelt
+und der Hinweis „Kamera verbindet neu“ erscheint.
+
+Am Druckende zeigt eine **Ergebniskarte** Druckzeit, Schichten, Filament je Farbe, Kosten, wie viel davon Spülen und
+Spülturm waren, und wie genau die Prognose von FilMaNH gegen die des Slicers lag.
+
+<img src="docs/bilder/ergebniskarte.png" width="520" alt="Ergebniskarte am Druckende">
 
 ## YouTube-Chat
 
@@ -67,6 +81,12 @@ Der Live-Chat von YouTube im Stil der übrigen Einblendungen – frei platzier- 
 - Filter: Nachrichten mit Links ausblenden, gesperrte Wörter, nur Mitglieder
 - **Befehle**, die das Plugin mit Daten aus FilMaNH beantwortet: `!filament`, `!druck`, `!restzeit`, `!kosten`,
   `!temp`, `!drucker`, `!befehle` – als Karte im Stream, auf Wunsch auch im YouTube-Chat
+- **Tippspiel**: Zuschauer tippen mit `!tipp 21:35` oder `!tipp +2:15`, wann der Druck fertig ist (bis zur Hälfte
+  des Drucks). Das Laufband zeigt, wer der Prognose am nächsten ist; die Ergebniskarte nennt den Sieger.
+- **Umfrage** (wahlweise): vor einem Farbwechsel fragt eine YouTube-Umfrage „Welche Farbe kommt als Nächstes?“; beim
+  Wechsel zeigt der Stream die Stimmen und die richtige Farbe
+
+<img src="docs/bilder/umfrage.png" width="360" alt="Farb-Umfrage mit Ergebnis im Stream">
 
 ## Stream automatisch starten und beenden
 
@@ -83,9 +103,20 @@ Ist der Druck fertig, beendet es den Stream wieder; YouTube schließt die Übert
 - Jeder Druck einmal: Wer den Stream von Hand beendet, bekommt ihn für diesen Druck nicht zurück.
 - Stürzt OBS mitten im Druck ab, geht es nach dem Neustart in derselben Übertragung weiter.
 - Szenen wechseln von selbst: eine Szene für „Druck läuft“, eine für „Pause oder Abbruch“, eine für „fertig“.
+- Das Ende wartet das Finale ab: Modell und Ergebniskarte laufen noch, bevor der Stream schließt.
+- **Kapitel**: Nach dem Stream stehen die Momente des Drucks (Start, erste Schicht, 25/50/75 %, Pause, fertig,
+  Ergebnis) als Zeitmarken in der Beschreibung; YouTube macht daraus Kapitel. Dein eigener Text bleibt.
 - Ein Hinweisfenster meldet, wenn etwas nicht klappt – und einen Tag bevor die YouTube-Anmeldung abläuft.
 
 <img src="docs/bilder/fenster-automatik.png" width="640" alt="Fenster Werkzeuge › FilMaNH: Stream-Automatik">
+
+## Übergänge
+
+Wechselt die Szene von selbst, läuft ein Wischer im Stil von FilMaNH über das Bild. Ein Vorspann eröffnet den Stream, ein
+Abspann mit dem Namen des fertigen Drucks beendet ihn. Alles ist einzeln abschaltbar und lässt sich im Fenster ansehen,
+solange du nicht live bist.
+
+<img src="docs/bilder/uebergang.jpg" width="520" alt="Vorspann beim Start des Streams">
 
 ## Werbung für FilMaNH
 

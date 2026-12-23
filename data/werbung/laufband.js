@@ -1,5 +1,6 @@
 // Receives "filmanhLaufband" ({ stil, eintraege: [...] }) from the plugin.
-// Entry: { id, art: "info" | "warnung" | "kritisch", teile: [{ t, leise?, wert?, farbe? }] }; farbe draws a dot.
+// Entry: { id, art: "info" | "warnung" | "kritisch", teile: [{ t, leise?, wert?, farbe?, stufe? }] }; farbe draws a spool
+// in that color (stufe: fill level 1..4), or a dot if the 3D parts are missing.
 // Entries are built when queued, so they show current data; a warning runs after every `warnungAlle` info entries.
 (() => {
 	"use strict";
@@ -15,6 +16,8 @@
 
 	const band = document.getElementById("band");
 	const marke = document.getElementById("marke");
+	const logo = document.getElementById("logo");
+	const D = window.FilmanhDreiD;
 	const bahn = document.getElementById("bahn");
 	const zug = document.getElementById("zug");
 
@@ -43,15 +46,20 @@
 			["akzentTief", "--akzent-tief"],
 		])
 			if (FARBE.test(text(s[k]))) document.documentElement.style.setProperty(v, s[k]);
-		if (Number.isFinite(s.deckkraftProzent))
-			band.style.setProperty("--grund", `rgba(16, 17, 21, ${zahl(s.deckkraftProzent, 0, 100, 86) / 100})`);
+		if (Number.isFinite(s.deckkraftProzent)) band.style.setProperty("--deckkraft", String(zahl(s.deckkraftProzent, 0, 100, 86) / 100));
 	}
 
 	function pruefe(e) {
 		if (!e || typeof e !== "object" || !Array.isArray(e.teile)) return null;
 		const teile = e.teile
 			.filter((t) => t && typeof t === "object")
-			.map((t) => ({ t: text(t.t), leise: t.leise === true, wert: t.wert === true, farbe: FARBE.test(text(t.farbe)) ? t.farbe : "" }))
+			.map((t) => ({
+				t: text(t.t),
+				leise: t.leise === true,
+				wert: t.wert === true,
+				farbe: FARBE.test(text(t.farbe)) ? t.farbe : "",
+				stufe: Number.isInteger(t.stufe) && t.stufe >= 1 && t.stufe <= 4 ? t.stufe : 3,
+			}))
 			.filter((t) => t.t || t.farbe);
 		if (!teile.length) return null;
 		return { id: text(e.id) || JSON.stringify(teile), art: ARTEN.includes(e.art) ? e.art : "info", teile };
@@ -67,6 +75,7 @@
 			zug.replaceChildren();
 			x = bahn.clientWidth;
 			seitWarnung = stil.warnungAlle; // start with a warning
+			if (D && !marke.hidden) D.logoZeichnen(logo, 450);
 		}
 		aktiv = an;
 		band.classList.toggle("an", an);
@@ -101,6 +110,19 @@
 		return p;
 	}
 
+	// Spool in the filament color; entries are built off-screen on the right, so it is drawn before it shows
+	function spule(farbe, stufe) {
+		if (!D) return punkt(farbe);
+		const c = document.createElement("canvas");
+		c.className = "spule";
+		c.width = c.height = spulenPx;
+		D.spulenBild(spulenPx, stufe, farbe).then((b) => {
+			if (b) c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+			else c.replaceWith(punkt(farbe));
+		});
+		return c;
+	}
+
 	function baue(e) {
 		const el = document.createElement("div");
 		el.className = `eintrag ${e.art}`;
@@ -112,12 +134,13 @@
 			el.appendChild(ziel);
 		}
 		for (const t of e.teile) {
-			if (t.farbe) ziel.appendChild(punkt(t.farbe));
+			if (t.farbe) ziel.appendChild(spule(t.farbe, t.stufe));
 			if (!t.t) continue;
 			const s = document.createElement("span");
 			s.textContent = t.t;
 			if (t.leise) s.className = "leise";
-			else if (t.wert) s.className = "wert";
+			// Values that are numbers (times, grams, percent, money) in the number font; names stay as they are
+			else if (t.wert) s.className = /^[-+−]?[€$£¥]?\s?\d/.test(t.t) ? "wert zahl" : "wert";
 			ziel.appendChild(s);
 		}
 		return el;
@@ -158,10 +181,24 @@
 		requestAnimationFrame(bild);
 	}
 
-	function messe() {
+	// Pixel sizes of the 3D parts: twice their size on screen, so they stay sharp when the source is scaled up
+	let spulenPx = 96;
+	async function messe() {
 		hoehe = Math.max(16, band.clientHeight || 64);
 		band.style.setProperty("--h", `${hoehe}px`);
+		spulenPx = Math.round(hoehe * 0.74 * 2);
+		const css = Math.round(hoehe * 0.72);
+		if (logo.width !== css * 2) {
+			logo.width = logo.height = css * 2;
+			logo.style.width = logo.style.height = `${css}px`;
+			if (D) D.zeichneRing(logo, await D.ringTeile(), D.LOGO_ANTEIL, { nabe: true });
+		}
 	}
+
+	// Now and then the logo's arc turns once around
+	setInterval(() => {
+		if (D && aktiv && !marke.hidden && !document.hidden) D.logoDrehen(logo, 1800);
+	}, 20000);
 
 	new ResizeObserver(messe).observe(band);
 	messe();

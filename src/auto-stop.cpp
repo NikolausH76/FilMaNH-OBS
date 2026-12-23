@@ -1,9 +1,12 @@
+#include "finale.h"
 #include "auto-stop.h"
+#include "vorhang.h"
 #include "stream-state.h"
 
 #include <obs-frontend-api.h>
 #include <obs.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -60,16 +63,25 @@ void stop_outputs(void *param)
 void AutoStop::update(const filmanh::Snapshot *snap, const AutoStopSettings &st)
 {
 	const auto now = Clock::now();
+	// The outro belongs to a running countdown: whenever there is none (anymore), or it is paused, it goes away
+	const auto withdraw_outro = [this] {
+		if (outro_) {
+			outro_ = false;
+			vorhang::outro(false);
+		}
+	};
 	if (!st.enabled) {
 		if (deadline_)
 			blog(LOG_INFO, "[filmanh] Automatisches Beenden abgeschaltet");
 		pending_ = false;
 		deadline_.reset();
 		outage_since_.reset();
+		withdraw_outro();
 	}
 
 	// Without data nobody knows whether printing continues: decide nothing and pause the countdown.
 	if (!snap) {
+		withdraw_outro();
 		if (deadline_ && !outage_since_)
 			outage_since_ = now;
 		if (deadline_) // the countdown is only paused, so the ads stay paused too
@@ -125,14 +137,25 @@ void AutoStop::update(const filmanh::Snapshot *snap, const AutoStopSettings &st)
 	if (pending_ && !any_printing) {
 		pending_ = false;
 		if (live) {
-			deadline_ = now + std::chrono::milliseconds(st.delay_ms);
-			blog(LOG_INFO, "[filmanh] Druck fertig – Stream endet in %lld s", (long long)(st.delay_ms / 1000));
+			int64_t delay = st.outro ? std::max(st.delay_ms, kOutroMs) : st.delay_ms;
+			// The finale (3D rebuild, result card) plays before the outro
+			if (finale::enabled())
+				delay = std::max<int64_t>(delay, finale::kTotalMs + (st.outro ? kOutroMs : 0));
+			deadline_ = now + std::chrono::milliseconds(delay);
+			blog(LOG_INFO, "[filmanh] Druck fertig – Stream endet in %lld s", (long long)(delay / 1000));
 		}
 	}
 	if (deadline_)
 		last_countdown_ms = steady_ms();
+	// Outro over the last seconds; taken away again if the countdown is dropped (new print, stream ended by hand)
+	// (another curtain still playing, e.g. the wipe to the "finished" scene: try again on the next update)
+	if (deadline_ && st.outro && !outro_ && !test_mode() && *deadline_ - now <= std::chrono::milliseconds(kOutroMs))
+		outro_ = vorhang::outro(true, st.recording);
+	else if (!deadline_ || !st.outro)
+		withdraw_outro();
 	if (deadline_ && now >= *deadline_) {
 		deadline_.reset();
+		outro_ = false; // stays until the stream has ended (vorhang.cpp)
 		if (test_mode()) {
 			blog(LOG_INFO, "[filmanh] TEST: Stream würde jetzt beendet");
 			set_simulated_streaming(false);

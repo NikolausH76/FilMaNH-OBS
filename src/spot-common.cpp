@@ -237,10 +237,11 @@ std::string fill_facts(const std::string &tpl, const PrintFacts &f)
 	return out;
 }
 
-JobInfo lookup_job(filmanh::JobQuery query)
+JobInfo lookup_job(filmanh::JobQuery query, filmanh::CancelFlag cancel)
 {
 	// No exception may reach the graphics thread
 	try {
+		filmanh::CancelScope scope(cancel);
 		JobInfo out;
 		const auto file = filmanh::find_job_file(query);
 		if (!file)
@@ -254,10 +255,10 @@ JobInfo lookup_job(filmanh::JobQuery query)
 	}
 }
 
-JobInfo lookup_job_layers(filmanh::JobQuery query)
+JobInfo lookup_job_layers(filmanh::JobQuery query, filmanh::CancelFlag cancel)
 {
 	try {
-		JobInfo out = lookup_job(query);
+		JobInfo out = lookup_job(query, cancel);
 		if (out.found)
 			out.layers = filmanh::read_layer_table(out.dir);
 		return out;
